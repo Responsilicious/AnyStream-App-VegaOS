@@ -290,6 +290,8 @@ export class PlayerEngine {
     if (!this.element) {
       return;
     }
+    // An exact seek (a skip button, a swipe) wins over any run of skip presses still waiting to commit.
+    this.cancelPendingSeek(true);
     const duration = this.getDurationMs();
     const clamped = this.clampSeek(ms, duration);
     this.element.currentTime = clamped / 1000;

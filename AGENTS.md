@@ -29,7 +29,7 @@ The source of truth is [docs/plan.pdf](docs/plan.pdf); for Home and the visual s
 - **Product:** one app that feels like Netflix but plays from the user's own Jellyfin and Plex servers, shipped to the Amazon Appstore at store quality.
 - **Server model:** one active server at a time. Home, libraries and Continue Watching show only the active server. Search is the only thing that spans every signed-in server; hits for the same title are grouped by external IDs (TMDB/IMDb/TVDB, then title + year) and offer "Switch to <server>?" / "Also on <server>".
 - **v1 goals:** Jellyfin (password, Quick Connect) and Plex (PIN at plex.tv/link) sign-in with multiple servers; Netflix-style home (hero, rows, zoom-on-focus posters); reliable direct play / HLS transcode; resume, watched state and progress synced; profiles with "Who's watching?".
-- **Out of scope for v1:** live TV/DVR, music, offline downloads, casting. Trickplay, Skip Intro and next-episode autoplay are v1.1.
+- **Out of scope for v1:** live TV/DVR, music, offline downloads, casting. Trickplay is v1.1. Skip Intro / Recap / Credits, Up Next and swipe to seek were added 9 Dec 2026 (docs/player-skip.md).
 - **Test server:** your Jellyfin at `watch.example.com` (HTTPS via Caddy).
 
 | Milestone | Weeks (est.) | Scope | State |

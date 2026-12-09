@@ -1,33 +1,78 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { platform, useTVEventHandler } from '../platform';
 import { FocusButton } from '../components/FocusButton';
 import { TrackMenu } from '../components/TrackMenu';
 import { usePlayback } from '../player/usePlayback';
+import { episodeCode, formatSeekDelta, nextEpisodeAfter, skipPromptAt, swipeSeekDelta } from '../player/skip';
 import { describeError, isJellyfinError } from '../providers/jellyfin';
-import type { MediaItem, PlaybackProvider, StartChoice, TrackSelection } from '../providers/types';
-import { colors, spacing, type } from '../theme';
+import type { MediaItem, MediaProvider, MediaSegment, StartChoice, TrackSelection } from '../providers/types';
+import { SEEK_DEBOUNCE_MS, SEEK_STEP_MS, SWIPE_STEP_DESIGN_PX, UP_NEXT_COUNTDOWN_MS } from '../config';
+import { colors, focus, spacing, type } from '../theme';
 import { formatClock } from '../util/ticks';
-import { px } from '../layout';
+import { px, useScale } from '../layout';
 
 interface Props {
-  provider: PlaybackProvider;
+  provider: MediaProvider;
   item: MediaItem;
   /** The version and tracks chosen on the title page, if any. */
   choice?: StartChoice;
   onExit: () => void;
+  /** Up Next: replace this viewing with the next episode. */
+  onPlayNext: (item: MediaItem) => void;
 }
 
 const OVERLAY_HIDE_MS = 5000;
+/** How long the "+30s" badge stays after the last skip press, past the moment the seek commits. */
+const SEEK_BADGE_LINGER_MS = 600;
+/** A drag counts as a seek only once it is clearly sideways, so a tap or a vertical scroll is left alone. */
+const SWIPE_START_PX = 12;
+/** Treat the end as reached this close to it: the last frames can report `ended` a little early or late. */
+const END_SLACK_MS = 5000;
 
-export function PlayerScreen({ provider, item, choice, onExit }: Props) {
+type UpNextButton = 'play' | 'credits';
+
+export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Props) {
   const { VideoSurface } = platform();
   const playback = usePlayback(provider, item, choice);
+  const scale = useScale();
   const [overlayVisible, setOverlayVisible] = useState(true);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuBusy, setMenuBusy] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
+
+  // Markers and the next episode, asked for once per viewing. Both are optional: failures mean no buttons.
+  const [segments, setSegments] = useState<MediaSegment[]>([]);
+  const [nextEpisode, setNextEpisode] = useState<MediaItem | undefined>(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    provider.getSegments(item.id, controller.signal).then(
+      found => {
+        if (!controller.signal.aborted) {
+          setSegments(found);
+        }
+      },
+      () => undefined,
+    );
+    if (item.kind === 'episode' && item.seriesId) {
+      provider.getEpisodes(item.seriesId).then(
+        episodes => {
+          if (!controller.signal.aborted) {
+            setNextEpisode(nextEpisodeAfter(episodes, item));
+          }
+        },
+        () => undefined,
+      );
+    }
+    return () => controller.abort();
+  }, [provider, item]);
+
+  // Skip presses on the remote add up ("+30s") until the seek commits.
+  const [seekBadge, setSeekBadge] = useState(0);
+  const seekBadgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Swipe to seek: where the drag started and how far it now points.
+  const [swipe, setSwipe] = useState<{ baseMs: number; deltaMs: number } | null>(null);
 
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
@@ -66,12 +111,104 @@ export function PlayerScreen({ provider, item, choice, onExit }: Props) {
       if (hideTimer.current) {
         clearTimeout(hideTimer.current);
       }
+      if (seekBadgeTimer.current) {
+        clearTimeout(seekBadgeTimer.current);
+      }
     };
   }, [showOverlay]);
 
-  // Back leaves the player (and so stops playback and reports the position).
+  const nudge = useCallback(
+    (deltaMs: number) => {
+      playback.seekBy(deltaMs);
+      setSeekBadge(prev => prev + deltaMs);
+      if (seekBadgeTimer.current) {
+        clearTimeout(seekBadgeTimer.current);
+      }
+      seekBadgeTimer.current = setTimeout(() => setSeekBadge(0), SEEK_DEBOUNCE_MS + SEEK_BADGE_LINGER_MS);
+    },
+    [playback],
+  );
+
+  // ---- Skip Intro / Skip Recap / Skip Credits and Up Next -------------------------------------------------
+
+  const prompt = useMemo(
+    () => (playback.error ? null : skipPromptAt(segments, playback.positionMs, playback.durationMs, !!nextEpisode)),
+    [segments, playback.positionMs, playback.durationMs, playback.error, nextEpisode],
+  );
+  const upNextShowing = prompt?.kind === 'upNext';
+  const [upNextDismissed, setUpNextDismissed] = useState(false);
+  const [countdownMs, setCountdownMs] = useState(UP_NEXT_COUNTDOWN_MS);
+  const [upNextFocus, setUpNextFocus] = useState<UpNextButton>('play');
+  const upNextCard = upNextShowing && !upNextDismissed && !menuOpen;
+
+  // Leaving the credits (seeking back) resets Up Next, so it comes back fresh next time.
+  useEffect(() => {
+    if (!upNextShowing) {
+      setUpNextDismissed(false);
+      setCountdownMs(UP_NEXT_COUNTDOWN_MS);
+      setUpNextFocus('play');
+    }
+  }, [upNextShowing]);
+
+  const playNext = useCallback(() => {
+    if (nextEpisode) {
+      onPlayNext(nextEpisode);
+    }
+  }, [nextEpisode, onPlayNext]);
+
+  // The countdown runs only while the film plays, so pausing on the credits holds it.
+  const playing = playback.state === 'playing';
+  useEffect(() => {
+    if (!upNextCard || !playing) {
+      return;
+    }
+    const timer = setInterval(() => setCountdownMs(ms => Math.max(0, ms - 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [upNextCard, playing]);
+  useEffect(() => {
+    if (upNextCard && countdownMs <= 0) {
+      playNext();
+    }
+  }, [upNextCard, countdownMs, playNext]);
+
+  // At the very end: the next episode if Up Next was not turned down, otherwise back to where playback started.
+  useEffect(() => {
+    if (playback.state !== 'ended') {
+      return;
+    }
+    if (playback.durationMs > 0 && playback.positionMs < playback.durationMs - END_SLACK_MS) {
+      return;
+    }
+    if (nextEpisode && !upNextDismissed) {
+      playNext();
+    } else {
+      onExit();
+    }
+    // Only the arrival at 'ended' matters, not later position ticks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playback.state]);
+
+  const pressSkip = useCallback(() => {
+    if (prompt?.kind === 'skip') {
+      playback.seekTo(prompt.targetMs);
+      showOverlay();
+    }
+  }, [prompt, playback, showOverlay]);
+
+  const watchCredits = useCallback(() => setUpNextDismissed(true), []);
+
+  // ---- Remote keys ----------------------------------------------------------------------------------------
+
+  // Back leaves the player (and so stops playback and reports the position). On the Up Next card it only
+  // turns Up Next down, as "Watch credits" does.
+  const upNextCardRef = useRef(upNextCard);
+  upNextCardRef.current = upNextCard;
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (upNextCardRef.current) {
+        setUpNextDismissed(true);
+        return true;
+      }
       onExit();
       return true;
     });
@@ -86,6 +223,28 @@ export function PlayerScreen({ provider, item, choice, onExit }: Props) {
     }
     // Logged so the name the stick gives each remote key can be read back if a key does nothing.
     console.log(`player key: ${event.eventType}`);
+
+    // The Up Next card takes Left/Right (between its two buttons) and Select.
+    if (upNextCard) {
+      switch (event.eventType) {
+        case 'left':
+          setUpNextFocus('play');
+          return;
+        case 'right':
+          setUpNextFocus('credits');
+          return;
+        case 'select':
+          if (upNextFocus === 'play') {
+            playNext();
+          } else {
+            watchCredits();
+          }
+          return;
+        default:
+          break;
+      }
+    }
+
     switch (event.eventType) {
       // The remote's Menu button (three lines) opens audio and subtitles. Down does too, as a fallback in case the
       // stick names the Menu key differently.
@@ -95,18 +254,25 @@ export function PlayerScreen({ provider, item, choice, onExit }: Props) {
         setMenuOpen(true);
         return;
       case 'select':
+        // While Skip Intro (or Recap, or Credits) shows, Select presses it; Play/Pause still pauses.
+        if (prompt?.kind === 'skip') {
+          pressSkip();
+          return;
+        }
+        playback.togglePlayPause();
+        break;
       case 'playpause':
         playback.togglePlayPause();
         break;
       case 'right':
       case 'forward':
       case 'skip_forward':
-        playback.skipForward();
+        nudge(SEEK_STEP_MS);
         break;
       case 'left':
       case 'rewind':
       case 'skip_backward':
-        playback.skipBack();
+        nudge(-SEEK_STEP_MS);
         break;
       default:
         break;
@@ -114,8 +280,70 @@ export function PlayerScreen({ provider, item, choice, onExit }: Props) {
     showOverlay();
   });
 
-  const progress = playback.durationMs > 0 ? Math.min(1, playback.positionMs / playback.durationMs) : 0;
+  // ---- Swipe to seek (phones and tablets) -----------------------------------------------------------------
+
+  // The responder is made once; it reads the latest values through this ref.
+  const live = useRef({ playback, showOverlay, stepWidth: scale(SWIPE_STEP_DESIGN_PX) });
+  live.current = { playback, showOverlay, stepWidth: scale(SWIPE_STEP_DESIGN_PX) };
+  const swipeRef = useRef<{ baseMs: number; deltaMs: number } | null>(null);
+
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        // Every touch on the picture lands here (the buttons drawn above it take their own); a tap shows the
+        // controls, and a drag turns into a seek once it is clearly sideways.
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderGrant: () => {
+          swipeRef.current = null;
+          live.current.showOverlay();
+        },
+        onPanResponderMove: (_e, g) => {
+          let current = swipeRef.current;
+          if (!current) {
+            if (Math.abs(g.dx) <= SWIPE_START_PX || Math.abs(g.dx) <= Math.abs(g.dy) * 1.5) {
+              return;
+            }
+            current = { baseMs: live.current.playback.positionMs, deltaMs: 0 };
+            swipeRef.current = current;
+            setSwipe(current);
+          }
+          const { playback: p, stepWidth } = live.current;
+          let deltaMs = swipeSeekDelta(g.dx, stepWidth, SEEK_STEP_MS);
+          // Never preview past either end of the film.
+          if (p.durationMs > 0) {
+            deltaMs = Math.min(deltaMs, p.durationMs - 1000 - current.baseMs);
+          }
+          deltaMs = Math.max(deltaMs, -current.baseMs);
+          if (deltaMs !== current.deltaMs) {
+            swipeRef.current = { ...current, deltaMs };
+            setSwipe(swipeRef.current);
+          }
+          live.current.showOverlay();
+        },
+        onPanResponderRelease: () => {
+          const current = swipeRef.current;
+          swipeRef.current = null;
+          setSwipe(null);
+          if (current && current.deltaMs !== 0) {
+            live.current.playback.seekTo(current.baseMs + current.deltaMs);
+          }
+          live.current.showOverlay();
+        },
+        onPanResponderTerminate: () => {
+          swipeRef.current = null;
+          setSwipe(null);
+        },
+      }),
+    [],
+  );
+
+  // ---- Drawing --------------------------------------------------------------------------------------------
+
+  const shownPosition = swipe ? swipe.baseMs + swipe.deltaMs : playback.positionMs;
+  const progress = playback.durationMs > 0 ? Math.min(1, Math.max(0, shownPosition / playback.durationMs)) : 0;
   const busy = playback.state === 'loading' || playback.state === 'buffering';
+  const seekLabel = swipe ? (swipe.deltaMs !== 0 ? formatSeekDelta(swipe.deltaMs) : null) : seekBadge !== 0 ? formatSeekDelta(seekBadge) : null;
 
   return (
     <View style={styles.screen}>
@@ -127,11 +355,25 @@ export function PlayerScreen({ provider, item, choice, onExit }: Props) {
         captionsStyle={styles.captions}
       />
 
-      {busy && !playback.error && (
+      {/* Touch layer over the picture: a tap shows the controls, a sideways drag seeks. */}
+      {!playback.error && (
+        <View style={StyleSheet.absoluteFill} {...responder.panHandlers} />
+      )}
+
+      {busy && !playback.error && !swipe && (
         <View style={styles.spinner} pointerEvents="none">
           <ActivityIndicator color={colors.text} size="large" />
         </View>
       )}
+
+      {seekLabel && !playback.error ? (
+        <View style={styles.seekBadgeWrap} pointerEvents="none">
+          <View style={styles.seekBadge}>
+            <Text style={styles.seekBadgeText}>{seekLabel}</Text>
+            {swipe ? <Text style={styles.seekBadgeTime}>{formatClock(shownPosition)}</Text> : null}
+          </View>
+        </View>
+      ) : null}
 
       {playback.error ? (
         <View style={styles.errorPanel}>
@@ -141,21 +383,68 @@ export function PlayerScreen({ provider, item, choice, onExit }: Props) {
         </View>
       ) : (
         overlayVisible && (
-          <Pressable focusable={false} style={styles.overlay} pointerEvents="none">
+          <View style={styles.overlay} pointerEvents="none">
             <Text style={styles.title} numberOfLines={1}>
-              {item.title}
+              {item.kind === 'episode' && episodeCode(item) ? `${episodeCode(item)}  ${item.title}` : item.title}
             </Text>
             <View style={styles.bar}>
               <View style={[styles.barFill, { width: `${Math.round(progress * 100)}%` }]} />
             </View>
             <View style={styles.times}>
-              <Text style={styles.time}>{formatClock(playback.positionMs)}</Text>
+              <Text style={styles.time}>{formatClock(shownPosition)}</Text>
               <Text style={styles.time}>{playback.state === 'paused' ? 'Paused' : '☰  Menu: audio and subtitles'}</Text>
               <Text style={styles.time}>{formatClock(playback.durationMs)}</Text>
             </View>
-          </Pressable>
+          </View>
         )
       )}
+
+      {/* Skip Intro / Skip Recap / Skip Credits: Select presses it on the remote, so it is always drawn focused. */}
+      {prompt?.kind === 'skip' && !menuOpen ? (
+        <View style={[styles.cornerAction, overlayVisible && styles.cornerActionRaised]}>
+          <Pressable
+            focusable={false}
+            accessibilityRole="button"
+            accessibilityLabel={prompt.label}
+            onPress={pressSkip}
+            style={[styles.skipButton, styles.buttonFocused]}>
+            <Text style={styles.skipLabel}>{prompt.label}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {/* Skip Credits and Up Next are one card: the next episode, a countdown and Play now. */}
+      {upNextCard && nextEpisode ? (
+        <View style={[styles.cornerAction, overlayVisible && styles.cornerActionRaised]}>
+          <View style={styles.upNext}>
+            <Text style={styles.upNextHeading}>Up Next</Text>
+            <Text style={styles.upNextTitle} numberOfLines={1}>
+              {episodeCode(nextEpisode) ? `${episodeCode(nextEpisode)}  ` : ''}
+              {nextEpisode.title}
+            </Text>
+            <View style={styles.upNextButtons}>
+              <Pressable
+                focusable={false}
+                accessibilityRole="button"
+                accessibilityLabel="Play now"
+                onPress={playNext}
+                style={[styles.skipButton, styles.primaryButton, upNextFocus === 'play' && styles.buttonFocused]}>
+                <Text style={[styles.skipLabel, styles.primaryLabel]}>
+                  Play now · {Math.ceil(countdownMs / 1000)}
+                </Text>
+              </Pressable>
+              <Pressable
+                focusable={false}
+                accessibilityRole="button"
+                accessibilityLabel="Watch credits"
+                onPress={watchCredits}
+                style={[styles.skipButton, upNextFocus === 'credits' && styles.buttonFocused]}>
+                <Text style={styles.skipLabel}>Watch credits</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      ) : null}
 
       {menuOpen && !playback.error ? (
         <TrackMenu
@@ -188,7 +477,43 @@ const styles = StyleSheet.create({
   barFill: { height: px(8), borderRadius: px(4), backgroundColor: colors.accent },
   times: { flexDirection: 'row', justifyContent: 'space-between', marginTop: px(8) },
   time: { color: colors.text, fontSize: type.caption },
+  seekBadgeWrap: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  seekBadge: {
+    alignItems: 'center',
+    paddingHorizontal: px(40),
+    paddingVertical: px(20),
+    borderRadius: px(20),
+    backgroundColor: 'rgba(0,0,0,0.7)',
+  },
+  seekBadgeText: { color: colors.text, fontSize: type.featured, fontWeight: '800' },
+  seekBadgeTime: { color: colors.textMuted, fontSize: type.body, marginTop: px(4) },
+  // Bottom right, above the progress overlay when that shows.
+  cornerAction: { position: 'absolute', right: spacing.safeMargin, bottom: spacing.safeMargin },
+  cornerActionRaised: { bottom: px(260) },
+  skipButton: {
+    minHeight: px(64),
+    paddingHorizontal: px(32),
+    borderRadius: px(12),
+    borderWidth: focus.borderWidth,
+    borderColor: 'transparent',
+    backgroundColor: 'rgba(23,33,49,0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buttonFocused: { borderColor: colors.focusRing, transform: [{ scale: focus.scale }] },
+  primaryButton: { backgroundColor: colors.accent },
+  skipLabel: { color: colors.text, fontSize: type.body, fontWeight: '700' },
+  primaryLabel: { color: colors.accentText },
+  upNext: {
+    width: px(640),
+    padding: px(28),
+    borderRadius: px(16),
+    backgroundColor: 'rgba(11,16,27,0.92)',
+  },
+  upNextHeading: { color: colors.textMuted, fontSize: type.caption, fontWeight: '700', textTransform: 'uppercase' },
+  upNextTitle: { color: colors.text, fontSize: type.card, fontWeight: '700', marginTop: px(6), marginBottom: px(20) },
+  upNextButtons: { flexDirection: 'row', gap: px(16) },
   errorPanel: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.85)', padding: spacing.safeMargin },
   errorTitle: { color: colors.text, fontSize: type.title, fontWeight: '800', marginBottom: spacing.gap },
-  errorBody: { color: colors.textMuted, fontSize: type.body, textAlign: 'center', marginBottom: spacing.gapLarge, maxWidth: 800 },
+  errorBody: { color: colors.textMuted, fontSize: type.body, textAlign: 'center', marginBottom: spacing.gapLarge, maxWidth: px(800) },
 });

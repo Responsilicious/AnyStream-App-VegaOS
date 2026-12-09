@@ -16,6 +16,8 @@ export interface PlaybackView {
   onCaptionViewDestroyed(handle: string): void;
   togglePlayPause(): void;
   seekBy(deltaMs: number): void;
+  /** Jumps straight to a position (skip buttons, swipe), dropping any skip presses still waiting. */
+  seekTo(ms: number): void;
   skipForward(): void;
   skipBack(): void;
   /** The file's audio and subtitle tracks, once the server has said. */
@@ -123,6 +125,7 @@ export function usePlayback(provider: PlaybackProvider, item: MediaItem, choice?
 
   const togglePlayPause = useCallback(() => engineRef.current?.togglePlayPause(), []);
   const seekBy = useCallback((deltaMs: number) => engineRef.current?.seekBy(deltaMs), []);
+  const seekTo = useCallback((ms: number) => engineRef.current?.seekTo(ms), []);
   const skipForward = useCallback(() => engineRef.current?.seekBy(SEEK_STEP_MS), []);
   const skipBack = useCallback(() => engineRef.current?.seekBy(-SEEK_STEP_MS), []);
   const changeTracks = useCallback(async (change: Partial<TrackSelection>) => {
@@ -140,6 +143,7 @@ export function usePlayback(provider: PlaybackProvider, item: MediaItem, choice?
     onCaptionViewDestroyed,
     togglePlayPause,
     seekBy,
+    seekTo,
     skipForward,
     skipBack,
     tracks,

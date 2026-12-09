@@ -23,6 +23,7 @@ import {
   openGenre,
   openItem,
   playItem,
+  playNext,
   selectSection,
   type RouteStack,
   type Section,
@@ -470,6 +471,7 @@ export const App = () => {
   }, [pageKey, activeId, searchController, providerFor]);
   const play = useCallback((item: MediaItem, choice?: StartChoice) => setStack(s => playItem(s, item, choice)), []);
   const back = useCallback(() => setStack(s => goBack(s)), []);
+  const playNextEpisode = useCallback((item: MediaItem) => setStack(s => playNext(s, item)), []);
   const hidden = useMemo(
     () => (session ? new HiddenContinueStore(kv, `${session.server.id}.${session.userId}`) : null),
     [kv, session],
@@ -662,7 +664,17 @@ export const App = () => {
 
   switch (route.name) {
     case 'player':
-      return <PlayerScreen provider={provider} item={route.item} choice={route.choice} onExit={back} />;
+      return (
+        <PlayerScreen
+          // A new episode is a new viewing: fresh player state, markers and Up Next.
+          key={route.item.id}
+          provider={provider}
+          item={route.item}
+          choice={route.choice}
+          onExit={back}
+          onPlayNext={playNextEpisode}
+        />
+      );
     case 'detail':
       return (
         <MoviePage

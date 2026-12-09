@@ -284,6 +284,32 @@ describe('PlayerEngine', () => {
     expect(times[times.length - 1][0]).toBe(80000);
   });
 
+  it('an exact seek drops a run of skips still waiting to commit', async () => {
+    const element = new FakeElement();
+    const timers: Array<() => void> = [];
+    const engine = new PlayerEngine({
+      createElement: () => element,
+      createAdaptiveLoader: () => new FakeLoader(),
+      seekDebounceMs: 350,
+      setTimer: fn => {
+        timers.push(fn);
+        return fn;
+      },
+      clearTimer: () => undefined,
+    });
+    await engine.init();
+    engine.attachSurface('s');
+    await engine.load(URL_DECISION, 0);
+    element.duration = 100;
+    element.currentTime = 50;
+
+    engine.seekBy(10000);
+    engine.seekTo(20000);
+    expect(element.currentTime).toBe(20);
+    timers[timers.length - 1]();
+    expect(element.currentTime).toBe(20);
+  });
+
   it('toggles play and pause', async () => {
     const { engine, element } = setup();
     await engine.init();
