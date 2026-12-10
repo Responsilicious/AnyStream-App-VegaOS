@@ -7,7 +7,7 @@ import { classifyDrag, DRAG_START, dragLevel, sessionBrightness, sessionVolume, 
 import { usePlayback } from '../player/usePlayback';
 import { episodeCode, formatSeekDelta, nextEpisodeAfter, skipPromptAt, swipeSeekDelta } from '../player/skip';
 import { describeError, isJellyfinError } from '../providers/jellyfin';
-import type { MediaItem, MediaProvider, MediaSegment, StartChoice, TrackSelection } from '../providers/types';
+import type { AudioOutput, MediaItem, MediaProvider, MediaSegment, StartChoice, TrackSelection } from '../providers/types';
 import { SEEK_DEBOUNCE_MS, SEEK_STEP_MS, SWIPE_STEP_DESIGN_PX, UP_NEXT_COUNTDOWN_MS } from '../config';
 import { colors, focus, spacing, type } from '../theme';
 import { formatClock } from '../util/ticks';
@@ -18,6 +18,9 @@ interface Props {
   item: MediaItem;
   /** The version and tracks chosen on the title page, if any. */
   choice?: StartChoice;
+  /** Stereo or surround speakers (see `AudioOutput`), and where a change in the menu is saved. */
+  audioOutput?: AudioOutput;
+  onAudioOutputChange?: (output: AudioOutput) => void;
   onExit: () => void;
   /** Up Next: replace this viewing with the next episode. */
   onPlayNext: (item: MediaItem) => void;
@@ -33,9 +36,10 @@ const END_SLACK_MS = 5000;
 
 type UpNextButton = 'play' | 'credits';
 
-export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Props) {
+export function PlayerScreen({ provider, item, choice, audioOutput, onAudioOutputChange, onExit, onPlayNext }: Props) {
   const { VideoSurface } = platform();
-  const playback = usePlayback(provider, item, choice);
+  const playback = usePlayback(provider, item, choice, audioOutput);
+  const [speakers, setSpeakers] = useState(audioOutput);
   const scale = useScale();
   const win = useWindowDimensions();
   const [overlayVisible, setOverlayVisible] = useState(true);
@@ -97,6 +101,30 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
       }
     },
     [playback],
+  );
+
+  const chooseSpeakers = useCallback(
+    async (output: AudioOutput) => {
+      if (output === speakers) {
+        setMenuOpen(false);
+        return;
+      }
+      setMenuBusy(true);
+      setMenuError(null);
+      try {
+        await playback.changeAudioOutput(output);
+        setSpeakers(output);
+        onAudioOutputChange?.(output);
+        setMenuOpen(false);
+      } catch (e) {
+        setMenuError(
+          isJellyfinError(e) ? describeError(e) : 'The sound could not be changed. The current stream is still playing.',
+        );
+      } finally {
+        setMenuBusy(false);
+      }
+    },
+    [playback, speakers, onAudioOutputChange],
   );
 
   const showOverlay = useCallback(() => {
@@ -522,6 +550,8 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
           busy={menuBusy}
           error={menuError}
           onChoose={change => void chooseTracks(change)}
+          audioOutput={speakers}
+          onAudioOutput={output => void chooseSpeakers(output)}
           onClose={closeMenu}
         />
       ) : null}
