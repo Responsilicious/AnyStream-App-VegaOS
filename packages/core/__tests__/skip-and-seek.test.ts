@@ -1,3 +1,4 @@
+import { UP_NEXT_FALLBACK_MS } from '../src/config';
 import { classifyDrag, dragLevel, veilOpacity } from '../src/player/gestures';
 import { currentRoute, playItem, playNext, type RouteStack } from '../src/navigation';
 import { episodeCode, formatSeekDelta, nextEpisodeAfter, skipPromptAt, swipeSeekDelta } from '../src/player/skip';
@@ -43,8 +44,8 @@ describe('skip prompts', () => {
   });
 
   it('shows Up Next near the end when an episode has no credits marker', () => {
-    expect(skipPromptAt([INTRO], DURATION - 30000, DURATION, true)).toBeNull();
-    expect(skipPromptAt([INTRO], DURATION - 10000, DURATION, true)).toEqual({ kind: 'upNext', startMs: DURATION - 20000 });
+    expect(skipPromptAt([INTRO], DURATION - UP_NEXT_FALLBACK_MS - 5000, DURATION, true)).toBeNull();
+    expect(skipPromptAt([INTRO], DURATION - 10000, DURATION, true)).toEqual({ kind: 'upNext', startMs: DURATION - UP_NEXT_FALLBACK_MS });
     expect(skipPromptAt([INTRO], DURATION - 10000, DURATION, false)).toBeNull();
   });
 });
