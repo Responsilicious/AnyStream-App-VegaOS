@@ -12,6 +12,7 @@ import type {
   LibraryView,
   MediaItem,
   MediaProvider,
+  MediaSegment,
   MediaVersion,
   PlaybackDecision,
   PlaybackOptions,
@@ -45,6 +46,7 @@ import {
 } from './playback';
 import { countJellyfinLibrary, fetchLibraryFacets, jellyfinLibraryCapabilities, queryJellyfinLibrary } from './library';
 import { canScanJellyfin, scanJellyfin } from './scan';
+import { fetchSegments } from './segments';
 import { fetchVersions } from './versions';
 
 /**
@@ -140,6 +142,10 @@ export class JellyfinProvider implements MediaProvider {
 
   getVersions(id: string): Promise<MediaVersion[]> {
     return fetchVersions(this.http, this.session.userId, id);
+  }
+
+  getSegments(id: string, signal?: AbortSignal): Promise<MediaSegment[]> {
+    return fetchSegments(this.http, this.session.userId, id, signal);
   }
 
   getSimilar(id: string): Promise<MediaItem[]> {

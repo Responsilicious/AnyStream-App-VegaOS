@@ -99,6 +99,7 @@ export function VideoSurface({ onSurfaceViewCreated, onSurfaceViewDestroyed }: V
         style={StyleSheet.absoluteFill}
         source={{ uri }}
         paused={paused}
+        volume={element.volume}
         resizeMode="contain"
         controls={false}
         disableFocus
