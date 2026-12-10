@@ -101,7 +101,7 @@ export const App = () => {
   const audioPrefs = useMemo(() => new AudioPrefsStore(kv), [kv]);
   const saveAudioOutput = useCallback((output: AudioOutput) => audioPrefs.set(output), [audioPrefs]);
   const device = useMemo<DeviceInfo>(
-    () => ({ id: store.getDeviceId(), name: DEVICE_NAME, version: APP_VERSION }),
+    () => ({ id: store.getDeviceId(), name: platform().deviceName ?? DEVICE_NAME, version: APP_VERSION }),
     [store],
   );
 
