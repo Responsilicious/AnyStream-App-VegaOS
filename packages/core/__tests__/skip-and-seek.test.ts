@@ -1,3 +1,4 @@
+import { classifyDrag, dragLevel, veilOpacity } from '../src/player/gestures';
 import { currentRoute, playItem, playNext, type RouteStack } from '../src/navigation';
 import { episodeCode, formatSeekDelta, nextEpisodeAfter, skipPromptAt, swipeSeekDelta } from '../src/player/skip';
 import { JellyfinHttp } from '../src/providers/jellyfin/http';
@@ -191,5 +192,41 @@ describe('Plex markers', () => {
     const { fetchImpl } = fakeFetch(() => ({ status: 500 }));
     const http = new PlexHttp('http://plex.example:32400', DEVICE, 'tok', fetchImpl);
     expect(await fetchPlexSegments(http, '7')).toEqual([]);
+  });
+});
+
+describe('brightness and volume swipes', () => {
+  const W = 1000;
+  const H = 500;
+
+  it('waits until the finger has clearly moved', () => {
+    expect(classifyDrag(5, -8, 100, 250, W, H)).toBeNull();
+  });
+
+  it('seeks on a sideways drag anywhere', () => {
+    expect(classifyDrag(40, 10, 100, 250, W, H)).toBe('seek');
+    expect(classifyDrag(-40, 10, 900, 250, W, H)).toBe('seek');
+  });
+
+  it('sets brightness on the left half and volume on the right half', () => {
+    expect(classifyDrag(3, -40, 200, 250, W, H)).toBe('brightness');
+    expect(classifyDrag(3, 40, 800, 250, W, H)).toBe('volume');
+  });
+
+  it('leaves vertical drags from the top or bottom edge to the system', () => {
+    expect(classifyDrag(0, 40, 200, 10, W, H)).toBeNull();
+    expect(classifyDrag(0, -40, 800, 495, W, H)).toBeNull();
+  });
+
+  it('moves the level with the drag: up raises it, three quarters of the height is the full range', () => {
+    expect(dragLevel(0.5, -H * 0.375, H)).toBeCloseTo(1);
+    expect(dragLevel(0.5, H * 0.1875, H)).toBeCloseTo(0.25);
+    expect(dragLevel(0.9, -H, H)).toBe(1);
+    expect(dragLevel(0.1, H, H)).toBe(0);
+  });
+
+  it('dims with a veil that never goes fully black', () => {
+    expect(veilOpacity(1)).toBe(0);
+    expect(veilOpacity(0)).toBeCloseTo(0.85);
   });
 });

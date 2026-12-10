@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { platform, useTVEventHandler } from '../platform';
 import { FocusButton } from '../components/FocusButton';
 import { TrackMenu } from '../components/TrackMenu';
+import { classifyDrag, DRAG_START, dragLevel, sessionBrightness, sessionVolume, veilOpacity } from '../player/gestures';
 import { usePlayback } from '../player/usePlayback';
 import { episodeCode, formatSeekDelta, nextEpisodeAfter, skipPromptAt, swipeSeekDelta } from '../player/skip';
 import { describeError, isJellyfinError } from '../providers/jellyfin';
@@ -25,8 +26,8 @@ interface Props {
 const OVERLAY_HIDE_MS = 5000;
 /** How long the "+30s" badge stays after the last skip press, past the moment the seek commits. */
 const SEEK_BADGE_LINGER_MS = 600;
-/** A drag counts as a seek only once it is clearly sideways, so a tap or a vertical scroll is left alone. */
-const SWIPE_START_PX = 12;
+/** How long the brightness or volume level stays on screen after the finger lifts. */
+const LEVEL_LINGER_MS = 800;
 /** Treat the end as reached this close to it: the last frames can report `ended` a little early or late. */
 const END_SLACK_MS = 5000;
 
@@ -36,6 +37,7 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
   const { VideoSurface } = platform();
   const playback = usePlayback(provider, item, choice);
   const scale = useScale();
+  const win = useWindowDimensions();
   const [overlayVisible, setOverlayVisible] = useState(true);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -280,59 +282,111 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
     showOverlay();
   });
 
-  // ---- Swipe to seek (phones and tablets) -----------------------------------------------------------------
+  // ---- Touch gestures (phones and tablets) ----------------------------------------------------------------
+  // Sideways: seek in 10 s steps. Up and down on the left half: brightness; on the right half: volume.
+
+  const [brightness, setBrightness] = useState(sessionBrightness.get());
+  const [volume, setVolumeShown] = useState(sessionVolume.get());
+  /** The brightness or volume level being swiped, shown at the side while it changes. */
+  const [levelShown, setLevelShown] = useState<'brightness' | 'volume' | null>(null);
+  const levelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (levelTimer.current) {
+        clearTimeout(levelTimer.current);
+      }
+    },
+    [],
+  );
 
   // The responder is made once; it reads the latest values through this ref.
-  const live = useRef({ playback, showOverlay, stepWidth: scale(SWIPE_STEP_DESIGN_PX) });
-  live.current = { playback, showOverlay, stepWidth: scale(SWIPE_STEP_DESIGN_PX) };
-  const swipeRef = useRef<{ baseMs: number; deltaMs: number } | null>(null);
+  const live = useRef({ playback, showOverlay, stepWidth: scale(SWIPE_STEP_DESIGN_PX), win });
+  live.current = { playback, showOverlay, stepWidth: scale(SWIPE_STEP_DESIGN_PX), win };
+  const dragRef = useRef<
+    | { kind: 'seek'; baseMs: number; deltaMs: number }
+    | { kind: 'brightness' | 'volume'; startLevel: number }
+    | { kind: 'none' }
+    | null
+  >(null);
 
   const responder = useMemo(
     () =>
       PanResponder.create({
-        // Every touch on the picture lands here (the buttons drawn above it take their own); a tap shows the
-        // controls, and a drag turns into a seek once it is clearly sideways.
+        // Every touch on the picture lands here (the buttons drawn above it take their own). A tap shows the
+        // controls; a drag becomes a seek, a brightness or a volume change once its direction is clear.
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
         onPanResponderGrant: () => {
-          swipeRef.current = null;
-          live.current.showOverlay();
+          dragRef.current = null;
         },
         onPanResponderMove: (_e, g) => {
-          let current = swipeRef.current;
-          if (!current) {
-            if (Math.abs(g.dx) <= SWIPE_START_PX || Math.abs(g.dx) <= Math.abs(g.dy) * 1.5) {
+          const { playback: p, stepWidth, win: screen } = live.current;
+          let drag = dragRef.current;
+          if (!drag) {
+            const kind = classifyDrag(g.dx, g.dy, g.x0, g.y0, screen.width, screen.height);
+            if (!kind) {
+              // Too small to tell yet; a vertical drag from the top or bottom edge stays with the system.
+              if (Math.abs(g.dy) > DRAG_START) {
+                dragRef.current = { kind: 'none' };
+              }
               return;
             }
-            current = { baseMs: live.current.playback.positionMs, deltaMs: 0 };
-            swipeRef.current = current;
-            setSwipe(current);
+            if (kind === 'seek') {
+              drag = { kind, baseMs: p.positionMs, deltaMs: 0 };
+              setSwipe({ baseMs: drag.baseMs, deltaMs: 0 });
+              live.current.showOverlay();
+            } else {
+              drag = { kind, startLevel: kind === 'brightness' ? sessionBrightness.get() : sessionVolume.get() };
+              if (levelTimer.current) {
+                clearTimeout(levelTimer.current);
+              }
+              setLevelShown(kind);
+            }
+            dragRef.current = drag;
           }
-          const { playback: p, stepWidth } = live.current;
-          let deltaMs = swipeSeekDelta(g.dx, stepWidth, SEEK_STEP_MS);
-          // Never preview past either end of the film.
-          if (p.durationMs > 0) {
-            deltaMs = Math.min(deltaMs, p.durationMs - 1000 - current.baseMs);
+          if (drag.kind === 'seek') {
+            let deltaMs = swipeSeekDelta(g.dx, stepWidth, SEEK_STEP_MS);
+            // Never preview past either end of the film.
+            if (p.durationMs > 0) {
+              deltaMs = Math.min(deltaMs, p.durationMs - 1000 - drag.baseMs);
+            }
+            deltaMs = Math.max(deltaMs, -drag.baseMs);
+            if (deltaMs !== drag.deltaMs) {
+              drag.deltaMs = deltaMs;
+              setSwipe({ baseMs: drag.baseMs, deltaMs });
+            }
+            live.current.showOverlay();
+          } else if (drag.kind === 'brightness') {
+            const level = dragLevel(drag.startLevel, g.dy, screen.height);
+            sessionBrightness.set(level);
+            setBrightness(level);
+          } else if (drag.kind === 'volume') {
+            const level = dragLevel(drag.startLevel, g.dy, screen.height);
+            p.setVolume(level);
+            setVolumeShown(level);
           }
-          deltaMs = Math.max(deltaMs, -current.baseMs);
-          if (deltaMs !== current.deltaMs) {
-            swipeRef.current = { ...current, deltaMs };
-            setSwipe(swipeRef.current);
-          }
-          live.current.showOverlay();
         },
         onPanResponderRelease: () => {
-          const current = swipeRef.current;
-          swipeRef.current = null;
-          setSwipe(null);
-          if (current && current.deltaMs !== 0) {
-            live.current.playback.seekTo(current.baseMs + current.deltaMs);
+          const drag = dragRef.current;
+          dragRef.current = null;
+          if (!drag) {
+            live.current.showOverlay();
+            return;
           }
-          live.current.showOverlay();
+          if (drag.kind === 'seek') {
+            setSwipe(null);
+            if (drag.deltaMs !== 0) {
+              live.current.playback.seekTo(drag.baseMs + drag.deltaMs);
+            }
+            live.current.showOverlay();
+          } else if (drag.kind !== 'none') {
+            levelTimer.current = setTimeout(() => setLevelShown(null), LEVEL_LINGER_MS);
+          }
         },
         onPanResponderTerminate: () => {
-          swipeRef.current = null;
+          dragRef.current = null;
           setSwipe(null);
+          setLevelShown(null);
         },
       }),
     [],
@@ -355,7 +409,12 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
         captionsStyle={styles.captions}
       />
 
-      {/* Touch layer over the picture: a tap shows the controls, a sideways drag seeks. */}
+      {/* Brightness: a dark veil over the picture (no system setting is touched). */}
+      {brightness < 1 ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: veilOpacity(brightness) }]} />
+      ) : null}
+
+      {/* Touch layer over the picture: a tap shows the controls; drags seek, or set brightness and volume. */}
       {!playback.error && (
         <View style={StyleSheet.absoluteFill} {...responder.panHandlers} />
       )}
@@ -372,6 +431,16 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
             <Text style={styles.seekBadgeText}>{seekLabel}</Text>
             {swipe ? <Text style={styles.seekBadgeTime}>{formatClock(shownPosition)}</Text> : null}
           </View>
+        </View>
+      ) : null}
+
+      {levelShown && !playback.error ? (
+        <View pointerEvents="none" style={[styles.levelWrap, levelShown === 'brightness' ? styles.levelLeft : styles.levelRight]}>
+          <Text style={styles.levelPercent}>{Math.round((levelShown === 'brightness' ? brightness : volume) * 100)}%</Text>
+          <View style={styles.levelTrack}>
+            <View style={[styles.levelFill, { height: `${Math.round((levelShown === 'brightness' ? brightness : volume) * 100)}%` }]} />
+          </View>
+          <Text style={styles.levelLabel}>{levelShown === 'brightness' ? 'Brightness' : 'Volume'}</Text>
         </View>
       ) : null}
 
@@ -487,6 +556,30 @@ const styles = StyleSheet.create({
   },
   seekBadgeText: { color: colors.text, fontSize: type.featured, fontWeight: '800' },
   seekBadgeTime: { color: colors.textMuted, fontSize: type.body, marginTop: px(4) },
+  levelWrap: {
+    position: 'absolute',
+    top: '20%',
+    bottom: '20%',
+    width: px(180),
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: px(20),
+    borderRadius: px(20),
+    backgroundColor: 'rgba(0,0,0,0.6)',
+  },
+  levelLeft: { left: spacing.safeMargin },
+  levelRight: { right: spacing.safeMargin },
+  levelPercent: { color: colors.text, fontSize: type.body, fontWeight: '800', marginBottom: px(12) },
+  levelTrack: {
+    flex: 1,
+    width: px(12),
+    borderRadius: px(6),
+    backgroundColor: 'rgba(255,255,255,0.3)',
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  levelFill: { width: '100%', backgroundColor: colors.accent },
+  levelLabel: { color: colors.textMuted, fontSize: type.caption, marginTop: px(12) },
   // Bottom right, above the progress overlay when that shows.
   cornerAction: { position: 'absolute', right: spacing.safeMargin, bottom: spacing.safeMargin },
   cornerActionRaised: { bottom: px(260) },

@@ -1,4 +1,4 @@
-# Player: swipe to seek, Skip Intro, Skip Recap, Skip Credits and Up Next
+# Player: touch gestures, Skip Intro, Skip Recap, Skip Credits and Up Next
 
 Added 9 Dec 2026. Logic lives in `packages/core/src/player/skip.ts` (pure, unit-tested in `__tests__/skip-and-seek.test.ts`); drawing and keys in `screens/PlayerScreen.tsx`.
 
@@ -31,7 +31,11 @@ Added 9 Dec 2026. Logic lives in `packages/core/src/player/skip.ts` (pure, unit-
 ## Touch (phones, tablets, touch web)
 
 - A sideways drag on the picture seeks in 10 s steps: every `SWIPE_STEP_DESIGN_PX` (96 design pixels, 5% of the width) is one step, so a full-width swipe covers 200 s. A badge shows the jump and the target time, and the bar moves with it. The seek happens once, on release.
-- A drag that is mostly vertical is ignored; a tap shows the controls.
+- **Brightness and volume** (added 10 Dec 2026), laid out as VLC, MX Player and Files by Google do it: a vertical drag on the **left half** sets brightness, on the **right half** volume. Up raises. A drag over three quarters of the screen height covers 0 to 100%. A bar with the percentage shows on that side while dragging and for 0.8 s after. Logic in `player/gestures.ts`.
+  - The direction is decided once per drag, when the finger has moved 12 points: mostly sideways is a seek, mostly vertical is brightness or volume. It then holds until the finger lifts, so a seek never turns into a volume change half-way.
+  - Vertical drags that start in the top or bottom 6% of the screen are left to the system (notification shade, home gesture).
+  - Volume is the player's own volume (`element.volume`; `<Video volume>` on Fire OS), not the device's media volume, so the system volume slider does not move. Brightness is a dark veil over the picture (down to 85% dark), so it needs no permission or native code and works on any platform, but it can only dim, never go brighter than the screen already is. Both last for the app session, so the next episode keeps them. A native window-brightness module would be the follow-up if dimming alone is not enough.
+- A tap shows the controls.
 - The Skip and Up Next buttons are tappable.
 
 ## Not verified yet

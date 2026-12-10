@@ -9,6 +9,8 @@ export interface MediaElementLike {
   readonly paused: boolean;
   readonly ended: boolean;
   readonly error: { code: number; message?: string } | null;
+  /** 0 to 1, the player's own volume (not the device's). Optional: a player without it ignores volume swipes. */
+  volume?: number;
   initialize(): Promise<void>;
   deinitialize(): Promise<void>;
   setSurfaceHandle(handle: string): void;
@@ -102,6 +104,7 @@ export class PlayerEngine {
   /** Where a run of skip presses is heading, until the debounce commits it to the element. */
   private pendingSeekMs: number | null = null;
   private seekTimer: unknown = null;
+  private volume = 1;
 
   constructor(private readonly deps: EngineDeps) {}
 
@@ -164,6 +167,11 @@ export class PlayerEngine {
       return;
     }
     element.autoplay = false;
+    // A new element (a track change, a transcode retry) keeps the volume the viewer swiped to. Full volume is
+    // the element's default, so TVs (no swipes) never touch it.
+    if (this.volume < 1) {
+      this.applyVolume(element);
+    }
     for (const type of MEDIA_EVENTS) {
       element.addEventListener(type, this.handleEvent);
     }
@@ -273,6 +281,26 @@ export class PlayerEngine {
 
   pause(): void {
     this.element?.pause();
+  }
+
+  /** The player's volume, 0 to 1 (touch screens: swipe up and down on the right). Kept across reloads. */
+  setVolume(level: number): void {
+    this.volume = Math.min(1, Math.max(0, level));
+    if (this.element) {
+      this.applyVolume(this.element);
+    }
+  }
+
+  getVolume(): number {
+    return this.volume;
+  }
+
+  private applyVolume(element: MediaElementLike): void {
+    try {
+      element.volume = this.volume;
+    } catch {
+      // A player that cannot change volume keeps the device's.
+    }
   }
 
   togglePlayPause(): void {

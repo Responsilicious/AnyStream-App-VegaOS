@@ -284,6 +284,28 @@ describe('PlayerEngine', () => {
     expect(times[times.length - 1][0]).toBe(80000);
   });
 
+  it('keeps a swiped volume on every new element, and leaves full volume alone', async () => {
+    const elements: FakeElement[] = [];
+    const engine = new PlayerEngine({
+      createElement: () => {
+        const element = new FakeElement();
+        elements.push(element);
+        return element;
+      },
+      createAdaptiveLoader: () => new FakeLoader(),
+    });
+    await engine.init();
+    engine.attachSurface('s');
+    await engine.load(URL_DECISION, 0);
+    expect((elements[0] as { volume?: number }).volume).toBeUndefined();
+    engine.setVolume(0.4);
+    expect((elements[0] as { volume?: number }).volume).toBe(0.4);
+    await engine.reload(URL_DECISION, 0);
+    expect((elements[elements.length - 1] as { volume?: number }).volume).toBe(0.4);
+    engine.setVolume(7);
+    expect(engine.getVolume()).toBe(1);
+  });
+
   it('an exact seek drops a run of skips still waiting to commit', async () => {
     const element = new FakeElement();
     const timers: Array<() => void> = [];
