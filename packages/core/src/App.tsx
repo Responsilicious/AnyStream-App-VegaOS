@@ -48,6 +48,7 @@ import { ServerManagerScreen } from './screens/ServerManagerScreen';
 import { SeriesPage } from './screens/SeriesPage';
 import { isTouch, platform } from './platform';
 import { TouchApp } from './touch/TouchApp';
+import { TouchProfiles, TouchServerManager, TouchServerUnavailable, TouchSwitcher } from './touch/entry/TouchServerScreens';
 import { HiddenContinueStore } from './storage/hiddenStore';
 import { LibraryPrefsStore } from './library/prefsStore';
 import type { BrowseMemory } from './screens/BrowseScreen';
@@ -499,14 +500,13 @@ export const App = () => {
     [forgetBrowse],
   );
 
-  // Phones and tablets (docs/touch-ui.md): the touch interface turns freely and keeps the system bars; the TV
-  // screens still used there (sign-in, server settings) have only a landscape layout, so they lock landscape and
-  // go full screen, as does the player.
+  // Phones and tablets (docs/touch-ui.md): every screen but the player has a touch layout, turns freely and
+  // keeps the system bars. The player locks landscape and goes full screen, as does the TV-only "also on" menu.
   const touch = isTouch();
   let touchMode: 'touch' | 'tv' | 'player' = 'touch';
   if (touch && caps && startup !== 'checking') {
-    const library = !!session && !authStart && !panel && !alsoOnMenu && startup === 'ok';
-    touchMode = !library ? 'tv' : currentRoute(stack).name === 'player' ? 'player' : 'touch';
+    const playing = !!session && !authStart && !panel && startup === 'ok' && currentRoute(stack).name === 'player';
+    touchMode = playing ? 'player' : alsoOnMenu && !panel && !authStart ? 'tv' : 'touch';
   }
   useEffect(() => {
     const display = touch ? platform().display : undefined;
@@ -548,8 +548,9 @@ export const App = () => {
     );
   }
 
+  const Manager = touch ? TouchServerManager : ServerManagerScreen;
   const manager = (
-    <ServerManagerScreen
+    <Manager
       store={connections}
       device={device}
       providerFor={managerProvider}
@@ -582,8 +583,9 @@ export const App = () => {
   }
 
   if (session && !authStart && panel?.name !== 'switcher' && (startup === 'unavailable' || startup === 'retrying')) {
+    const Unavailable = touch ? TouchServerUnavailable : ServerUnavailableScreen;
     return (
-      <ServerUnavailableScreen
+      <Unavailable
         server={session.server}
         checking={startup === 'retrying'}
         onRetry={() => {
@@ -612,8 +614,9 @@ export const App = () => {
   }
 
   if (panel?.name === 'switcher') {
+    const Switcher = touch ? TouchSwitcher : QuickSwitcher;
     return (
-      <QuickSwitcher
+      <Switcher
         store={connections}
         device={device}
         phase={switchPhase}
@@ -629,8 +632,9 @@ export const App = () => {
 
   const activeView = activeId ? connections.get(activeId) : undefined;
   if (panel?.name === 'profiles' && activeView && activeId) {
+    const Profiles = touch ? TouchProfiles : ProfilePickerScreen;
     return (
-      <ProfilePickerScreen
+      <Profiles
         store={connections}
         device={device}
         view={activeView}

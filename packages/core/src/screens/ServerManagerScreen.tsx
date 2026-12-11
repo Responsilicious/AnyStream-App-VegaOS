@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AuthButton } from '../components/AuthButton';
 import { AuthFrame, authStyles, HeroTitle } from '../components/AuthFrame';
@@ -9,10 +9,12 @@ import { TextField } from '../components/TextField';
 import type { ConnectionStore } from '../connections/connectionStore';
 import type { ConnectionStatus, ConnectionView } from '../connections/model';
 import { useConnectionChecks } from '../entry/useConnectionChecks';
+import { useLibraryScan } from '../entry/useLibraryScan';
+import { useScanRights } from '../entry/useScanRights';
 import { startEdit, type TextEdit } from '../keyboard';
 import { px } from '../layout';
 import type { DeviceInfo } from '../providers/jellyfin/http';
-import type { Library, MediaProvider } from '../providers/types';
+import type { MediaProvider } from '../providers/types';
 import {
   connectionSubtitle,
   MANAGER_ACTION_LABELS,
@@ -20,14 +22,12 @@ import {
   removeMessage,
   routeText,
   rowLabel,
-  scanFailure,
   scanStatusText,
   signOutMessage,
   startupText,
   statusText,
   type ManagerAction,
   type Route,
-  type ScanState,
 } from '../servers';
 import { colors, spacing, type } from '../theme';
 import { useBack } from '../useBack';
@@ -88,9 +88,6 @@ export function ServerManagerScreen({ store, device, providerFor, onSwitch, onAd
   const [inPanel, setInPanel] = useState(false);
   const [alias, setAlias] = useState<TextEdit>(() => startEdit(''));
   const [keyboard, setKeyboard] = useState(false);
-  // Whether each connection's user may start a library scan, once its server has answered.
-  const [canScan, setCanScan] = useState<Record<string, boolean>>({});
-  const providers = useRef(new Map<string, MediaProvider>());
 
   const reload = useCallback(() => {
     const next = store.list();
@@ -98,26 +95,7 @@ export function ServerManagerScreen({ store, device, providerFor, onSwitch, onAd
     setShown(id => (next.some(v => v.connection.id === id) ? id : next[0]?.connection.id));
   }, [store]);
 
-  // Asked once per connection after its server answers, so the scan action appears only for those allowed to scan.
-  const leaving = useRef(new AbortController());
-  useEffect(() => () => leaving.current.abort(), []);
-  useEffect(() => {
-    for (const [id, r] of Object.entries(rows)) {
-      if (r.status !== 'online' || id in canScan || providers.current.has(id)) {
-        continue;
-      }
-      const provider = providerFor(id);
-      if (!provider) {
-        continue;
-      }
-      providers.current.set(id, provider);
-      // A failed check is forgotten, so the next status change asks again.
-      provider.canScanLibraries(leaving.current.signal).then(
-        allowed => setCanScan(s => ({ ...s, [id]: allowed })),
-        () => providers.current.delete(id),
-      );
-    }
-  }, [rows, canScan, providerFor]);
+  const { canScan, providerOf } = useScanRights(rows, providerFor);
 
   const close = () => setMode({ name: 'list' });
 
@@ -223,7 +201,7 @@ export function ServerManagerScreen({ store, device, providerFor, onSwitch, onAd
     );
   }
 
-  const scanning = target && mode.name === 'scan' ? providers.current.get(target.connection.id) : undefined;
+  const scanning = target && mode.name === 'scan' ? providerOf(target.connection.id) : undefined;
   if (target && scanning) {
     return <ScanPanel provider={scanning} serverName={target.displayName} onDone={close} />;
   }
@@ -310,31 +288,7 @@ export function ServerManagerScreen({ store, device, providerFor, onSwitch, onAd
  * keeps the metadata it already has; this only asks it to start.
  */
 function ScanPanel({ provider, serverName, onDone }: { provider: MediaProvider; serverName: string; onDone: () => void }) {
-  const [libraries, setLibraries] = useState<Library[]>([]);
-  const [result, setResult] = useState<{ state: ScanState; target?: string }>();
-  // Only the latest press may update the status line.
-  const latest = useRef(0);
-
-  useEffect(() => {
-    let live = true;
-    provider.getLibraries().then(
-      found => live && setLibraries(found),
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [provider]);
-
-  const scan = (library?: Library) => {
-    const press = ++latest.current;
-    const target = library?.name;
-    setResult({ state: 'sending', target });
-    provider.scanLibraries(library?.id).then(
-      () => press === latest.current && setResult({ state: 'started', target }),
-      e => press === latest.current && setResult({ state: scanFailure(e), target }),
-    );
-  };
+  const { libraries, result, scan } = useLibraryScan(provider);
 
   return (
     <View style={styles.dialog}>

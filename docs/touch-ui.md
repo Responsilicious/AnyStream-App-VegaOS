@@ -10,9 +10,17 @@ touch interface instead of the TV one. Mockups: https://claude.ai/artifact/QoySg
   from react-native-tvos `Platform.isTV`). Vega and Fire TV stay `'tv'`.
 - `App.tsx` keeps one navigation stack, server switching, sign-in and the player for both. When the library is
   showing on a touch device it renders `TouchApp` (`src/touch/`) instead of the TV screens.
-- Screens that only have a TV layout (add server, sign-in, Quick Connect, Plex link, server manager, quick
-  switcher, profile picker, "Also on" menu) and the player lock landscape and hide the system bars on touch
-  devices (`DisplayControl`, backed by `WindowModule.kt`). The touch interface turns freely and keeps the bars.
+- The connection and sign-in screens have touch versions too (`src/touch/entry/`): welcome, add server,
+  connect (address with the URL keyboard, network search, could-not-reach), Jellyfin and Emby sign-in (device
+  keyboard, password managers can fill it), Quick Connect, Plex link (opens plex.tv/link in the browser) and
+  server picker, Emby user picker, switch server, manage servers (list, then a server's page; side by side on a
+  wide window), Plex Home profiles with PIN, and server unavailable. `AuthFlow`, `AddServerFlow` and `App.tsx`
+  pick them with `isTouch()`; they take the same props as the TV screens.
+- Their async work (checking an address, network search, sign-in, Quick Connect and Plex codes, Plex server
+  list, Emby users, server checks, scans, Plex profiles) lives in hooks in `src/entry/`, shared with the TV
+  screens, so both behave the same.
+- Only the player, and the TV "Also on" menu, lock landscape and hide the system bars on touch devices
+  (`DisplayControl`, backed by `WindowModule.kt`). Everything else turns freely and keeps the bars.
 
 ## Layout by window size
 
@@ -40,6 +48,5 @@ Sizes are plain dp, not the TV's 1080p design pixels; touch targets are at least
 ## Not done yet
 
 - A portrait player (video on top, details underneath); the player is the TV one, full screen in landscape.
-- Touch versions of sign-in, server settings and the server switcher (they show the TV screens in landscape).
 - Audio, subtitle and version choice on the title page (the player's own menu has audio and subtitles).
 - Not yet tried on a real phone, tablet or foldable.

@@ -1,12 +1,21 @@
 import { useEffect, useState } from 'react';
 import { initialStep, stepBack, type AuthStart, type AuthStep } from '../authFlow';
 import { DEFAULT_SERVER_ADDRESS } from '../config';
+import { isTouch } from '../platform';
 import { JellyfinHttp, QuickConnectFlow, type DeviceInfo } from '../providers/jellyfin';
 import type { Session } from '../providers/types';
 import { ConnectServerScreen } from './ConnectServerScreen';
 import { QuickConnectScreen } from './QuickConnectScreen';
 import { SignInScreen } from './SignInScreen';
+import { TouchConnect, TouchQuickConnect, TouchSignIn, TouchWelcome } from '../touch/entry/TouchSignInScreens';
 import { WelcomeScreen } from './WelcomeScreen';
+
+/** Phones and tablets get the touch versions of the same steps, with the same props. */
+function screens() {
+  return isTouch()
+    ? { Welcome: TouchWelcome, Connect: TouchConnect, SignIn: TouchSignIn, Quick: TouchQuickConnect }
+    : { Welcome: WelcomeScreen, Connect: ConnectServerScreen, SignIn: SignInScreen, Quick: QuickConnectScreen };
+}
 
 interface Props {
   device: DeviceInfo;
@@ -34,6 +43,8 @@ export function AuthFlow({ device, start, onSignedIn }: Props) {
     return () => controller.abort();
   }, [needsQuickCheck, device]);
 
+  const { Welcome, Connect, SignIn, Quick } = screens();
+
   const back = () => {
     const prev = stepBack(step);
     if (prev) {
@@ -43,10 +54,10 @@ export function AuthFlow({ device, start, onSignedIn }: Props) {
 
   switch (step.name) {
     case 'welcome':
-      return <WelcomeScreen onConnect={() => setStep({ name: 'connect' })} />;
+      return <Welcome onConnect={() => setStep({ name: 'connect' })} />;
     case 'connect':
       return (
-        <ConnectServerScreen
+        <Connect
           device={device}
           initialAddress={step.address ?? DEFAULT_SERVER_ADDRESS}
           onConnected={(server, quickConnect) => setStep({ name: 'signin', server, quickConnect })}
@@ -55,7 +66,7 @@ export function AuthFlow({ device, start, onSignedIn }: Props) {
       );
     case 'signin':
       return (
-        <SignInScreen
+        <SignIn
           device={device}
           server={step.server}
           quickConnect={step.quickConnect === true}
@@ -69,7 +80,7 @@ export function AuthFlow({ device, start, onSignedIn }: Props) {
       );
     case 'quickconnect':
       return (
-        <QuickConnectScreen
+        <Quick
           device={device}
           server={step.server}
           onSignedIn={onSignedIn}

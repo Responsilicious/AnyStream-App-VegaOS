@@ -1,6 +1,6 @@
 import { Text, View } from 'react-native';
 
-export type IconName = 'home' | 'movies' | 'series' | 'search' | 'more' | 'back' | 'play' | 'check' | 'close' | 'chevron' | 'heart';
+export type IconName = 'home' | 'movies' | 'series' | 'search' | 'more' | 'back' | 'play' | 'check' | 'close' | 'chevron' | 'heart' | 'server' | 'plus';
 
 /**
  * Line icons drawn with views, because the shared core takes no native SVG module. Each fits a size × size
@@ -134,6 +134,34 @@ export function Icon({ name, color, size = 22, filled }: { name: IconName; color
         <Text style={{ color, fontSize: s * 0.9, lineHeight: s, width: s, textAlign: 'center' }} allowFontScaling={false}>
           {filled ? '♥' : '♡'}
         </Text>
+      );
+    case 'server':
+      return (
+        <View style={{ width: s, height: s, alignItems: 'center', justifyContent: 'center' }}>
+          {[0, 1].map(i => (
+            <View
+              key={i}
+              style={{
+                width: s * 0.78,
+                height: s * 0.32,
+                borderWidth: w,
+                borderColor: color,
+                borderRadius: s * 0.08,
+                marginTop: i ? s * 0.06 : 0,
+                justifyContent: 'center',
+                paddingLeft: s * 0.1,
+              }}>
+              <View style={{ width: w + 1, height: w + 1, borderRadius: w, backgroundColor: color }} />
+            </View>
+          ))}
+        </View>
+      );
+    case 'plus':
+      return (
+        <View style={{ width: s, height: s, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ position: 'absolute', width: s * 0.7, height: w + 0.5, backgroundColor: color }} />
+          <View style={{ position: 'absolute', width: w + 0.5, height: s * 0.7, backgroundColor: color }} />
+        </View>
       );
     default:
       return <View style={{ width: s, height: s }} />;

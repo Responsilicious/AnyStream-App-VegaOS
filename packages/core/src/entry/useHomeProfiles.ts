@@ -75,17 +75,20 @@ export function useHomeProfiles(store: ConnectionStore, device: DeviceInfo, view
     }
   };
 
-  /** A digit of the PIN; the last one sends it. */
-  const press = (digit: string) => {
+  /** The PIN as typed so far; a full PIN is sent straight away. */
+  const enterPin = (text: string) => {
     if (state.name !== 'pin') {
       return;
     }
-    const next = (pin + digit).slice(0, PIN_LENGTH);
+    const next = text.slice(0, PIN_LENGTH);
     setPin(next);
     if (next.length === PIN_LENGTH) {
       choose(state.users, state.user, next);
     }
   };
+
+  /** A digit from the TV keypad. */
+  const press = (digit: string) => enterPin(pin + digit);
 
   const backToList = () => {
     if (state.name === 'pin') {
@@ -96,5 +99,5 @@ export function useHomeProfiles(store: ConnectionStore, device: DeviceInfo, view
 
   const users = state.name === 'list' || state.name === 'switching' || state.name === 'pin' ? state.users : state.name === 'error' ? state.users ?? [] : [];
 
-  return { state, users, pin, setPin, press, select, backToList };
+  return { state, users, pin, setPin, press, enterPin, select, backToList };
 }

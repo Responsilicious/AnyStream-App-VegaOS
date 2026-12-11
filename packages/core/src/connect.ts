@@ -139,8 +139,8 @@ export function signInError(e: unknown, serverName: string, family: ServerFamily
 }
 
 /** What the start-up check found when the saved server could not be reached. */
-export function unavailableMessage(serverName: string): string {
-  return `${serverName} is not answering. Check that it is running and that this TV is online.`;
+export function unavailableMessage(serverName: string, here = 'this TV'): string {
+  return `${serverName} is not answering. Check that it is running and that ${here} is online.`;
 }
 
 /** The address as people recognise it: no trailing slash. */

@@ -13,6 +13,9 @@ import type { DeviceInfo } from '../providers/jellyfin/http';
 import { PLEX_CLIENTS_URL, PlexHttp } from '../providers/plex';
 import type { ServerKind, ServerRecord, Session } from '../providers/types';
 import { connectionSubtitle, providerName } from '../servers';
+import { isTouch } from '../platform';
+import { TouchEmbyUsers, TouchPickFirst, TouchPlexLink, TouchPlexPicker, TouchSaved } from '../touch/entry/TouchProviderScreens';
+import { TouchConnect, TouchProviderChooser, TouchQuickConnect, TouchSignIn, TouchWelcome } from '../touch/entry/TouchSignInScreens';
 import { useBack } from '../useBack';
 import { ConnectServerScreen } from './ConnectServerScreen';
 import { EmbyUserPickerScreen } from './EmbyUserPickerScreen';
@@ -22,6 +25,35 @@ import { ProviderChooserScreen } from './ProviderChooserScreen';
 import { QuickConnectScreen } from './QuickConnectScreen';
 import { SignInScreen } from './SignInScreen';
 import { WelcomeScreen } from './WelcomeScreen';
+
+/** Phones and tablets get the touch versions of each step, with the same props. */
+function screens() {
+  return isTouch()
+    ? {
+        Welcome: TouchWelcome,
+        Chooser: TouchProviderChooser,
+        Connect: TouchConnect,
+        EmbyUsers: TouchEmbyUsers,
+        SignIn: TouchSignIn,
+        Quick: TouchQuickConnect,
+        PlexLink: TouchPlexLink,
+        PlexPicker: TouchPlexPicker,
+        First: TouchPickFirst,
+        Done: TouchSaved,
+      }
+    : {
+        Welcome: WelcomeScreen,
+        Chooser: ProviderChooserScreen,
+        Connect: ConnectServerScreen,
+        EmbyUsers: EmbyUserPickerScreen,
+        SignIn: SignInScreen,
+        Quick: QuickConnectScreen,
+        PlexLink: PlexLinkScreen,
+        PlexPicker: PlexServerPickerScreen,
+        First: PickFirst,
+        Done: Saved,
+      };
+}
 
 type Step =
   | { name: 'welcome' }
@@ -118,12 +150,14 @@ export function AddServerFlow({ store, device, firstRun, start, onDone, onCancel
     finish([view]);
   };
 
+  const { Welcome, Chooser, Connect, EmbyUsers, SignIn, Quick, PlexLink, PlexPicker, First, Done } = screens();
+
   switch (step.name) {
     case 'welcome':
-      return <WelcomeScreen onConnect={() => setStep({ name: 'choose' })} />;
+      return <Welcome onConnect={() => setStep({ name: 'choose' })} />;
     case 'choose':
       return (
-        <ProviderChooserScreen
+        <Chooser
           active={firstRun ? undefined : store.getActive()}
           onManage={onManage}
           onChoose={p => setStep(p === 'plex' ? { name: 'plex-link' } : p === 'emby' ? { name: 'emby-connect' } : { name: 'jf-connect' })}
@@ -132,7 +166,7 @@ export function AddServerFlow({ store, device, firstRun, start, onDone, onCancel
       );
     case 'jf-connect':
       return (
-        <ConnectServerScreen
+        <Connect
           device={device}
           initialAddress={step.address ?? (firstRun ? DEFAULT_SERVER_ADDRESS : '')}
           onConnected={(server, quickConnect) => setStep({ name: 'jf-signin', server, quickConnect })}
@@ -142,7 +176,7 @@ export function AddServerFlow({ store, device, firstRun, start, onDone, onCancel
       );
     case 'emby-connect':
       return (
-        <ConnectServerScreen
+        <Connect
           key="emby"
           device={device}
           family="emby"
@@ -155,7 +189,7 @@ export function AddServerFlow({ store, device, firstRun, start, onDone, onCancel
       );
     case 'emby-users':
       return (
-        <EmbyUserPickerScreen
+        <EmbyUsers
           device={device}
           server={step.server}
           rememberedUserId={step.userId}
@@ -168,7 +202,7 @@ export function AddServerFlow({ store, device, firstRun, start, onDone, onCancel
     case 'emby-signin': {
       const toList = () => setStep({ name: 'emby-users', server: step.server });
       return (
-        <SignInScreen
+        <SignIn
           key={`emby-${step.userName ?? ''}`}
           device={device}
           server={step.server}
@@ -185,7 +219,7 @@ export function AddServerFlow({ store, device, firstRun, start, onDone, onCancel
     }
     case 'jf-signin':
       return (
-        <SignInScreen
+        <SignIn
           device={device}
           server={step.server}
           quickConnect={step.quickConnect}
@@ -197,7 +231,7 @@ export function AddServerFlow({ store, device, firstRun, start, onDone, onCancel
       );
     case 'jf-quick':
       return (
-        <QuickConnectScreen
+        <Quick
           device={device}
           server={step.server}
           onSignedIn={savedJellyfin}
@@ -207,7 +241,7 @@ export function AddServerFlow({ store, device, firstRun, start, onDone, onCancel
       );
     case 'plex-link':
       return (
-        <PlexLinkScreen
+        <PlexLink
           plex={plex}
           signer={signer}
           onLinked={(user, result) => {
@@ -220,7 +254,7 @@ export function AddServerFlow({ store, device, firstRun, start, onDone, onCancel
       );
     case 'plex-pick':
       return (
-        <PlexServerPickerScreen
+        <PlexPicker
           account={plexAccount as PlexHttp}
           accountName={step.accountName}
           saved={store.savedPlexServerIds(step.accountId)}
@@ -233,12 +267,12 @@ export function AddServerFlow({ store, device, firstRun, start, onDone, onCancel
         />
       );
     case 'pick-first':
-      return <PickFirst views={step.ids.map(id => store.get(id)).filter((v): v is ConnectionView => !!v)} onPick={id => onDone(step.ids.map(i => store.get(i) as ConnectionView), id)} />;
+      return <First views={step.ids.map(id => store.get(id)).filter((v): v is ConnectionView => !!v)} onPick={id => onDone(step.ids.map(i => store.get(i) as ConnectionView), id)} />;
     case 'saved': {
       const views = step.ids.map(id => store.get(id)).filter((v): v is ConnectionView => !!v);
       const current = store.getActive();
       return (
-        <Saved
+        <Done
           views={views}
           currentName={current && !step.ids.includes(current.connection.id) ? current.displayName : undefined}
           onSwitch={id => onDone(views, id)}

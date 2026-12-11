@@ -136,19 +136,19 @@ export function scanStatusText(state: ScanState, target: string | undefined, ser
 }
 
 /** The remove confirmation names exactly what goes, and what stays. */
-export function removeMessage(view: ConnectionView): string {
+export function removeMessage(view: ConnectionView, here = 'this TV'): string {
   const name = view.displayName;
-  const base = `Remove ${name} from this TV? Nothing on the server is deleted.`;
+  const base = `Remove ${name} from ${here}? Nothing on the server is deleted.`;
   return view.active ? `${base} You'll choose another server afterwards.` : base;
 }
 
 /** Account sign-out reaches every server that account opened; say which. */
-export function signOutMessage(accountName: string, servers: string[]): string {
+export function signOutMessage(accountName: string, servers: string[], here = 'this TV'): string {
   if (servers.length === 0) {
-    return `Sign ${accountName} out of Plex on this TV?`;
+    return `Sign ${accountName} out of Plex on ${here}?`;
   }
   const list = servers.length === 1 ? servers[0] : `${servers.slice(0, -1).join(', ')} and ${servers[servers.length - 1]}`;
-  return `Sign ${accountName} out of Plex on this TV? This also removes ${list}.`;
+  return `Sign ${accountName} out of Plex on ${here}? This also removes ${list}.`;
 }
 
 // ----- Plex server picker
