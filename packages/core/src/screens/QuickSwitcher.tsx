@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AuthButton } from '../components/AuthButton';
 import { KeyHint, StatusLine } from '../components/AuthFrame';
@@ -6,10 +5,10 @@ import { ServerRow } from '../components/ServerRow';
 import type { ConnectionStore } from '../connections/connectionStore';
 import type { SwitchPhase } from '../connections/contextCoordinator';
 import type { ConnectionStatus } from '../connections/model';
-import { checkConnection } from '../connections/status';
+import { useConnectionChecks } from '../entry/useConnectionChecks';
 import { px } from '../layout';
 import type { DeviceInfo } from '../providers/jellyfin/http';
-import { connectionSubtitle, routeOf, rowLabel, statusText, type Route } from '../servers';
+import { connectionSubtitle, rowLabel, statusText } from '../servers';
 import { colors, type } from '../theme';
 import { useBack } from '../useBack';
 import { toneFor } from './ServerManagerScreen';
@@ -37,21 +36,7 @@ interface Props {
  */
 export function QuickSwitcher({ store, device, phase, target, error, onSwitch, onClose, onAddServer, onManage }: Props) {
   const views = store.list();
-  const [rows, setRows] = useState<Record<string, { status: ConnectionStatus; route?: Route }>>({});
-
-  useEffect(() => {
-    const controller = new AbortController();
-    for (const v of store.list()) {
-      if (v.active) {
-        continue;
-      }
-      checkConnection(store, v.connection.id, device, controller.signal).then(
-        r => !controller.signal.aborted && setRows(s => ({ ...s, [v.connection.id]: { status: r.status, route: r.endpoint ? routeOf(r.endpoint) : undefined } })),
-        () => undefined,
-      );
-    }
-    return () => controller.abort();
-  }, [store, device]);
+  const rows = useConnectionChecks(store, device, { skipActive: true });
 
   useBack(() => {
     onClose();

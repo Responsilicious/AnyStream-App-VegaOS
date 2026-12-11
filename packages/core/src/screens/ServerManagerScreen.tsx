@@ -8,7 +8,7 @@ import { ServerRow, type RowTone } from '../components/ServerRow';
 import { TextField } from '../components/TextField';
 import type { ConnectionStore } from '../connections/connectionStore';
 import type { ConnectionStatus, ConnectionView } from '../connections/model';
-import { checkConnection } from '../connections/status';
+import { useConnectionChecks } from '../entry/useConnectionChecks';
 import { startEdit, type TextEdit } from '../keyboard';
 import { px } from '../layout';
 import type { DeviceInfo } from '../providers/jellyfin/http';
@@ -18,7 +18,6 @@ import {
   MANAGER_ACTION_LABELS,
   managerActions,
   removeMessage,
-  routeOf,
   routeText,
   rowLabel,
   scanFailure,
@@ -82,7 +81,7 @@ export function toneFor(status: ConnectionStatus): RowTone {
  */
 export function ServerManagerScreen({ store, device, providerFor, onSwitch, onAddServer, onSignInAgain, onActiveRemoved, onBack }: Props) {
   const [views, setViews] = useState<ConnectionView[]>(() => store.list());
-  const [rows, setRows] = useState<Record<string, RowState>>({});
+  const rows: Record<string, RowState> = useConnectionChecks(store, device, { remember: true });
   const [mode, setMode] = useState<Mode>({ name: 'list' });
   // The row whose details the panel shows (follows focus), and whether focus has moved into the panel.
   const [shown, setShown] = useState<string | undefined>(() => store.list()[0]?.connection.id);
@@ -98,30 +97,6 @@ export function ServerManagerScreen({ store, device, providerFor, onSwitch, onAd
     setViews(next);
     setShown(id => (next.some(v => v.connection.id === id) ? id : next[0]?.connection.id));
   }, [store]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const ids = store.list().map(v => v.connection.id);
-    setRows(Object.fromEntries(ids.map(id => [id, { status: 'checking' as ConnectionStatus }])));
-    for (const id of ids) {
-      checkConnection(store, id, device, controller.signal).then(
-        result => {
-          if (controller.signal.aborted) {
-            return;
-          }
-          if (result.workingEndpoint) {
-            const v = store.get(id);
-            if (v) {
-              store.updateEndpoints(v.server.id, [result.workingEndpoint, ...v.server.endpoints]);
-            }
-          }
-          setRows(s => ({ ...s, [id]: { status: result.status, route: result.endpoint ? routeOf(result.endpoint) : undefined } }));
-        },
-        () => undefined,
-      );
-    }
-    return () => controller.abort();
-  }, [store, device]);
 
   // Asked once per connection after its server answers, so the scan action appears only for those allowed to scan.
   const leaving = useRef(new AbortController());

@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AuthButton } from '../components/AuthButton';
 import { AuthFrame, authStyles, HeroTitle, KeyHint, ServerIdentity, StatusLine } from '../components/AuthFrame';
 import { Glyph } from '../components/Glyph';
 import { KEYBOARD_PANEL_WIDTH, OnScreenKeyboard } from '../components/OnScreenKeyboard';
 import { TextField } from '../components/TextField';
-import { displayAddress, familyName, signInError, type ConnectStatus } from '../connect';
+import { displayAddress, familyName } from '../connect';
+import { useSignIn } from '../entry/useSignIn';
 import { startEdit, type TextEdit } from '../keyboard';
 import { px } from '../layout';
-import { httpForServer, isJellyfinError, signInWithPassword, type DeviceInfo } from '../providers/jellyfin';
+import type { DeviceInfo } from '../providers/jellyfin';
 import type { ServerRecord, Session } from '../providers/types';
 import { colors, focus, type } from '../theme';
 import { useBack } from '../useBack';
@@ -60,11 +61,8 @@ export function SignInScreen({
   const [returnTo, setReturnTo] = useState<Field>(initialUserName ? 'password' : 'username');
   const [epoch, setEpoch] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<ConnectStatus | null>(notice ? { tone: 'info', title: notice } : null);
-  const abortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => () => abortRef.current?.abort(), []);
+  const { busy, status, submit: send, cancel } = useSignIn(device, server, notice, onSignedIn, () => setPassword(startEdit('')));
+  const submit = () => send(username.text, password.text);
 
   const open = (field: Field) => {
     setEditing(field);
@@ -76,39 +74,13 @@ export function SignInScreen({
     setEpoch(n => n + 1);
   }, []);
 
-  const submit = useCallback(async () => {
-    if (!username.text || busy) {
-      return;
-    }
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setBusy(true);
-    setStatus({ tone: 'busy', title: 'Signing in…' });
-    try {
-      // Exactly as typed: credentials keep their case, punctuation and spaces.
-      const session = await signInWithPassword(httpForServer(server, device), server, username.text, password.text, controller.signal);
-      setPassword(startEdit(''));
-      onSignedIn(session);
-    } catch (e) {
-      setBusy(false);
-      if (isJellyfinError(e) && e.kind === 'cancelled') {
-        setStatus(null);
-        return;
-      }
-      if (isJellyfinError(e) && e.kind === 'unauthorized') {
-        setPassword(startEdit(''));
-      }
-      setStatus({ tone: 'error', title: signInError(e, server.name, family) });
-    }
-  }, [busy, device, family, onSignedIn, password.text, server, username.text]);
-
   useBack(() => {
     if (editing) {
       closeKeyboard();
       return true;
     }
     if (busy) {
-      abortRef.current?.abort();
+      cancel();
       return true;
     }
     onBack();
@@ -171,7 +143,7 @@ export function SignInScreen({
         icon={busy ? 'close' : 'play'}
         primary={!busy}
         disabled={!busy && !username.text}
-        onPress={busy ? () => abortRef.current?.abort() : submit}
+        onPress={busy ? () => cancel() : submit}
         style={authStyles.stackGap}
       />
       {quickConnect && <AuthButton label="Use Quick Connect" icon="link" disabled={busy} onPress={onQuickConnect} />}

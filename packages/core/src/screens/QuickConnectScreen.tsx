@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AuthButton } from '../components/AuthButton';
 import { AuthFrame, authStyles, HeroTitle, ServerIdentity, StatusLine } from '../components/AuthFrame';
-import { connectProblem, connectStatus, displayAddress, spokenCode, type ConnectStatus } from '../connect';
+import { displayAddress, spokenCode } from '../connect';
+import { useQuickConnect } from '../entry/useCodeSignIn';
 import { px } from '../layout';
-import { describeError, isJellyfinError, JellyfinHttp, QuickConnectFlow, type DeviceInfo } from '../providers/jellyfin';
+import type { DeviceInfo } from '../providers/jellyfin';
 import type { ServerRecord, Session } from '../providers/types';
 import { colors, type } from '../theme';
 import { useBack } from '../useBack';
@@ -17,71 +17,19 @@ interface Props {
   onCancel: () => void;
 }
 
-type State =
-  | { name: 'requesting' }
-  | { name: 'waiting'; code: string }
-  | { name: 'approved'; code: string }
-  | { name: 'expired' }
-  | { name: 'error'; status: ConnectStatus };
-
 /**
  * Jellyfin Quick Connect (docs/sign-in.md): the server's six-character code beside the server's identity, and
  * steps for approving it from a signed-in Jellyfin app. The TV signs in by itself once approved. Checking for
  * approval stops as soon as this screen goes away.
  */
 export function QuickConnectScreen({ device, server, onSignedIn, onUsePassword, onCancel }: Props) {
-  const [state, setState] = useState<State>({ name: 'requesting' });
-  // Bumped by Get new code: each attempt is a fresh request with its own cancellation.
-  const [attempt, setAttempt] = useState(0);
-  // Read through a ref so a new callback from the parent does not restart the request.
-  const signedIn = useRef(onSignedIn);
-  signedIn.current = onSignedIn;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const flow = new QuickConnectFlow(new JellyfinHttp(server.baseUrl, device), server);
-    setState({ name: 'requesting' });
-    (async () => {
-      try {
-        const { code } = await flow.start(controller.signal);
-        setState({ name: 'waiting', code });
-        const session = await flow.waitForApproval(controller.signal, () => setState({ name: 'approved', code }));
-        if (!controller.signal.aborted) {
-          signedIn.current(session);
-        }
-      } catch (e) {
-        if (controller.signal.aborted || (isJellyfinError(e) && e.kind === 'cancelled')) {
-          return;
-        }
-        if (isJellyfinError(e) && e.kind === 'quick-connect-expired') {
-          setState({ name: 'expired' });
-        } else if (isJellyfinError(e) && e.kind === 'quick-connect-disabled') {
-          setState({ name: 'error', status: { tone: 'error', title: describeError(e), detail: 'Sign in with your username and password instead.' } });
-        } else {
-          setState({ name: 'error', status: connectStatus(connectProblem(e)) });
-        }
-      }
-    })();
-    return () => controller.abort();
-  }, [attempt, device, server]);
+  const { code, status, canRetry, retry } = useQuickConnect(device, server, onSignedIn);
 
   useBack(() => {
     onCancel();
     return true;
   });
 
-  const code = state.name === 'waiting' || state.name === 'approved' ? state.code : null;
-  const status: ConnectStatus =
-    state.name === 'requesting'
-      ? { tone: 'busy', title: 'Getting a code…' }
-      : state.name === 'waiting'
-        ? { tone: 'busy', title: 'Waiting for approval…', detail: 'Keep this screen open.' }
-        : state.name === 'approved'
-          ? { tone: 'success', title: 'Approved', detail: 'Signing in…' }
-          : state.name === 'expired'
-            ? { tone: 'error', title: 'This code has expired', detail: 'Get a new code to try again.' }
-            : state.status;
-  const canRetry = state.name === 'expired' || state.name === 'error';
   const steps = [
     'Open Jellyfin on your phone or computer.',
     `Sign in to ${server.name}.`,
@@ -100,7 +48,7 @@ export function QuickConnectScreen({ device, server, onSignedIn, onUsePassword, 
         </View>
       ))}
       <View style={styles.actions}>
-        {canRetry && <AuthButton label="Get new code" primary preferred compact onPress={() => setAttempt(n => n + 1)} style={styles.action} />}
+        {canRetry && <AuthButton label="Get new code" primary preferred compact onPress={retry} style={styles.action} />}
         <AuthButton label="Use username & password" icon="link" compact preferred={!canRetry} onPress={onUsePassword} style={styles.action} />
         <AuthButton label="Cancel" icon="close" compact onPress={onCancel} />
       </View>

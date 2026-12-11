@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AuthButton } from '../components/AuthButton';
 import { AuthFrame, authStyles, HeroTitle, ServerIdentity, StatusLine } from '../components/AuthFrame';
 import { displayAddress } from '../connect';
 import { px } from '../layout';
-import { fetchPublicUsers, initials, type PublicUser } from '../providers/emby';
+import { useEmbyUsers } from '../entry/useEmbyUsers';
+import { initials, type PublicUser } from '../providers/emby';
 import type { DeviceInfo } from '../providers/jellyfin/http';
 import type { ServerRecord } from '../providers/types';
 import { colors, focus, type } from '../theme';
@@ -29,27 +30,7 @@ interface Props {
  * itself: a passwordless user still goes through a real sign-in request.
  */
 export function EmbyUserPickerScreen({ device, server, rememberedUserId, onChoose, onNoUsers, onChangeServer, onBack }: Props) {
-  const [users, setUsers] = useState<PublicUser[] | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchPublicUsers(server, device, { signal: controller.signal }).then(
-      list => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        if (list.length === 0) {
-          onNoUsers();
-        } else {
-          setUsers(list);
-        }
-      },
-      () => undefined, // cancelled: the screen closed
-    );
-    return () => controller.abort();
-    // One load per server; the callbacks are stable for the life of this screen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [server.id, server.baseUrl]);
+  const users = useEmbyUsers(server, device, onNoUsers);
 
   useBack(() => {
     onBack();

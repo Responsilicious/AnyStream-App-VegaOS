@@ -1,21 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AuthButton } from '../components/AuthButton';
 import { AuthFrame, authStyles, HeroTitle, StatusLine } from '../components/AuthFrame';
 import { ServerRow, type RowTone } from '../components/ServerRow';
 import type { PlexServerChoice } from '../connections/connectionStore';
 import { px } from '../layout';
-import { describePlexError, findReachable, listPlexServers, type PlexHttp } from '../providers/plex';
-import {
-  endpointsFor,
-  pickerRows,
-  pickerRowStatus,
-  pickerRowSubtitle,
-  refreshRows,
-  toggleRow,
-  withReach,
-  type PickerRow,
-} from '../servers';
+import { usePlexServers } from '../entry/usePlexServers';
+import type { PlexHttp } from '../providers/plex';
+import { pickerRowStatus, pickerRowSubtitle, type PickerRow } from '../servers';
 import { colors, type } from '../theme';
 import { useBack } from '../useBack';
 
@@ -37,8 +28,6 @@ interface Props {
   onCancel: () => void;
 }
 
-type Load = { name: 'loading' } | { name: 'ready' } | { name: 'error'; message: string };
-
 function tone(row: PickerRow): RowTone {
   if (row.alreadyAdded) {
     return 'off';
@@ -53,66 +42,14 @@ function tone(row: PickerRow): RowTone {
  * just be switched off, but they are never shown as connected.
  */
 export function PlexServerPickerScreen({ account, accountName, saved, removed, firstRun, onDiscovered, onSave, onOtherAccount, onCancel }: Props) {
-  const [rows, setRows] = useState<PickerRow[]>([]);
-  const [load, setLoad] = useState<Load>({ name: 'loading' });
-  const [round, setRound] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoad({ name: 'loading' });
-    (async () => {
-      try {
-        const servers = await listPlexServers(account, controller.signal);
-        if (controller.signal.aborted) {
-          return;
-        }
-        onDiscovered(
-          servers.map(server => ({
-            machineId: server.machineId,
-            name: server.name,
-            ownerName: server.ownerName,
-            accessToken: server.accessToken,
-            endpoints: server.candidates.map(c => c.uri),
-          })),
-        );
-        setRows(prev => (prev.length ? refreshRows(prev, servers, saved, removed) : pickerRows(servers, saved, removed)));
-        setLoad({ name: 'ready' });
-        await Promise.all(
-          servers.map(async server => {
-            const reach = await findReachable(account, server, controller.signal);
-            if (!controller.signal.aborted) {
-              setRows(prev => withReach(prev, server.machineId, reach));
-            }
-          }),
-        );
-      } catch (e) {
-        if (!controller.signal.aborted) {
-          setLoad({ name: 'error', message: describePlexError(e) });
-        }
-      }
-    })();
-    return () => controller.abort();
-    // `saved` and `removed` are read at load time only; a refresh re-reads them.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [account, round]);
+  const { rows, load, toggle, ticked, choices, refresh } = usePlexServers(account, saved, removed, onDiscovered);
 
   useBack(() => {
     onCancel();
     return true;
   });
 
-  const toggle = useCallback((id: string) => setRows(prev => toggleRow(prev, id)), []);
-  const ticked = rows.filter(r => r.selected);
-  const save = () =>
-    onSave(
-      ticked.map(r => ({
-        machineId: r.server.machineId,
-        name: r.server.name,
-        ownerName: r.server.ownerName,
-        accessToken: r.server.accessToken,
-        endpoints: endpointsFor(r),
-      })),
-    );
+  const save = () => onSave(choices());
 
   const empty = load.name === 'ready' && rows.length === 0;
   const firstSelectable = rows.findIndex(r => !r.alreadyAdded);
@@ -158,7 +95,7 @@ export function PlexServerPickerScreen({ account, accountName, saved, removed, f
           style={styles.add}
           preferred={empty || load.name === 'error' || (load.name === 'ready' && firstSelectable < 0)}
         />
-        <AuthButton label="Refresh" onPress={() => setRound(n => n + 1)} style={styles.refresh} />
+        <AuthButton label="Refresh" onPress={refresh} style={styles.refresh} />
         <Text style={styles.later}>You can add more servers later in Settings → Servers.</Text>
       </View>
       {!firstRun ? <Text style={authStyles.note}>Adding servers keeps your current library open.</Text> : null}

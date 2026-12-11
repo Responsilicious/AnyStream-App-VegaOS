@@ -1,21 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AuthButton } from '../components/AuthButton';
 import { AuthFrame, authStyles, HeroTitle, StatusLine } from '../components/AuthFrame';
 import { PLEX_LINK_ADDRESS } from '../config';
-import type { ConnectStatus } from '../connect';
 import { spokenCode } from '../connect';
+import { usePlexLink } from '../entry/useCodeSignIn';
 import { px } from '../layout';
-import {
-  describePlexError,
-  getPlexUser,
-  isPlexError,
-  PlexLinker,
-  type Ed25519Signer,
-  type PlexHttp,
-  type PlexLinkResult,
-  type PlexUser,
-} from '../providers/plex';
+import type { Ed25519Signer, PlexHttp, PlexLinkResult, PlexUser } from '../providers/plex';
 import { colors, type } from '../theme';
 import { useBack } from '../useBack';
 
@@ -31,69 +22,19 @@ interface Props {
   onChangeProvider: () => void;
 }
 
-type State =
-  | { name: 'requesting' }
-  | { name: 'waiting'; code: string }
-  | { name: 'approved'; code: string }
-  | { name: 'expired' }
-  | { name: 'error'; message: string };
-
 /**
  * Sign in with Plex (docs/design plex-login mockup): the code Plex returned on the left, where to enter it
  * on the right. AnyStream never asks for the Plex password. One code per attempt; expiry offers Get new code
  * instead of looping. Leaving the screen stops polling and forgets the pending code.
  */
 export function PlexLinkScreen({ plex, signer, onLinked, onCancel, onChangeProvider }: Props) {
-  const [state, setState] = useState<State>({ name: 'requesting' });
-  const [attempt, setAttempt] = useState(0);
-  const linked = useRef(onLinked);
-  linked.current = onLinked;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const linker = new PlexLinker(plex, signer);
-    setState({ name: 'requesting' });
-    (async () => {
-      try {
-        const pin = await linker.start(controller.signal);
-        setState({ name: 'waiting', code: pin.code });
-        const result = await linker.waitForApproval(pin, controller.signal);
-        setState({ name: 'approved', code: pin.code });
-        const user = await getPlexUser(plex.withToken(result.token), controller.signal);
-        if (!controller.signal.aborted) {
-          linked.current(user, result);
-        }
-      } catch (e) {
-        if (controller.signal.aborted || (isPlexError(e) && e.kind === 'cancelled')) {
-          return;
-        }
-        if (isPlexError(e) && e.kind === 'link-expired') {
-          setState({ name: 'expired' });
-        } else {
-          setState({ name: 'error', message: describePlexError(e) });
-        }
-      }
-    })();
-    return () => controller.abort();
-  }, [attempt, plex, signer]);
+  const { code, status, canRetry, retry } = usePlexLink(plex, signer, onLinked);
 
   useBack(() => {
     onCancel();
     return true;
   });
 
-  const code = state.name === 'waiting' || state.name === 'approved' ? state.code : null;
-  const status: ConnectStatus =
-    state.name === 'requesting'
-      ? { tone: 'busy', title: 'Getting a code…' }
-      : state.name === 'waiting'
-        ? { tone: 'busy', title: 'Waiting for Plex approval…', detail: 'Keep this screen open.' }
-        : state.name === 'approved'
-          ? { tone: 'success', title: 'Approved', detail: 'Finding your servers…' }
-          : state.name === 'expired'
-            ? { tone: 'error', title: 'This code has expired', detail: 'Get a new code to try again.' }
-            : { tone: 'error', title: state.message };
-  const canRetry = state.name === 'expired' || state.name === 'error';
   // Plex's long "strong" codes wrap in smaller cells rather than shrinking text below the readable size.
   const long = (code?.length ?? 0) > 8;
 
@@ -136,7 +77,7 @@ export function PlexLinkScreen({ plex, signer, onLinked, onCancel, onChangeProvi
       <View style={styles.columns}>
         <View style={[styles.flex, styles.gap]}>
           {canRetry ? (
-            <AuthButton label="Get new code" primary preferred onPress={() => setAttempt(n => n + 1)} />
+            <AuthButton label="Get new code" primary preferred onPress={retry} />
           ) : (
             <AuthButton label="Cancel" preferred onPress={onCancel} />
           )}

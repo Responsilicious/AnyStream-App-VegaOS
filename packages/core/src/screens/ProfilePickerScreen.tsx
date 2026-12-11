@@ -1,21 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AuthButton } from '../components/AuthButton';
 import { AuthFrame, authStyles, HeroTitle, StatusLine } from '../components/AuthFrame';
 import type { ConnectionStore } from '../connections/connectionStore';
 import type { ConnectionView } from '../connections/model';
+import { PIN_LENGTH, useHomeProfiles } from '../entry/useHomeProfiles';
 import { px } from '../layout';
 import type { DeviceInfo } from '../providers/jellyfin/http';
-import {
-  describePlexError,
-  isPlexError,
-  listHomeUsers,
-  listPlexServers,
-  PLEX_CLIENTS_URL,
-  PlexHttp,
-  switchHomeUser,
-  type PlexHomeUser,
-} from '../providers/plex';
+import type { PlexHomeUser } from '../providers/plex';
 import { colors, focus, type } from '../theme';
 import { useBack } from '../useBack';
 
@@ -29,93 +21,27 @@ interface Props {
   onCancel: () => void;
 }
 
-type State =
-  | { name: 'loading' }
-  | { name: 'list'; users: PlexHomeUser[] }
-  | { name: 'pin'; users: PlexHomeUser[]; user: PlexHomeUser; error?: string }
-  | { name: 'switching'; users: PlexHomeUser[]; user: PlexHomeUser }
-  | { name: 'error'; message: string; users?: PlexHomeUser[] };
-
-const PIN_LENGTH = 4;
-
 /**
  * Who's watching? (spec §8): the members of the account's Plex Home. A protected profile asks for its own PIN,
  * which is not the link code. The switch fetches that profile's own server token, so Plex keeps enforcing its
  * restrictions; nothing here relaxes them.
  */
 export function ProfilePickerScreen({ store, device, view, onSwitched, onCancel }: Props) {
-  const [state, setState] = useState<State>({ name: 'loading' });
-  const [pin, setPin] = useState('');
-  const account = new PlexHttp(PLEX_CLIENTS_URL, device, store.getSecret(view.account.credentialRef));
-
-  useEffect(() => {
-    const controller = new AbortController();
-    listHomeUsers(account, controller.signal).then(
-      users => !controller.signal.aborted && setState({ name: 'list', users }),
-      e => !controller.signal.aborted && setState({ name: 'error', message: describePlexError(e) }),
-    );
-    return () => controller.abort();
-    // The account is fixed for the life of this screen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const { state, users: known, pin, setPin, press, select, backToList } = useHomeProfiles(store, device, view, onSwitched, onCancel);
 
   useBack(() => {
     if (state.name === 'pin') {
-      setPin('');
-      setState({ name: 'list', users: state.users });
+      backToList();
     } else {
       onCancel();
     }
     return true;
   });
 
-  const choose = async (users: PlexHomeUser[], user: PlexHomeUser, code?: string) => {
-    setState({ name: 'switching', users, user });
-    try {
-      const profileToken = await switchHomeUser(account, user.uuid, code);
-      const servers = await listPlexServers(account.withToken(profileToken));
-      const here = servers.find(s => s.machineId === view.server.nativeId);
-      if (!here) {
-        setState({ name: 'error', message: `${user.name} does not have access to ${view.displayName}.`, users });
-        return;
-      }
-      store.setPlexProfile(view.connection.id, { profileId: user.uuid, profileName: user.name, serverToken: here.accessToken });
-      onSwitched();
-    } catch (e) {
-      if (isPlexError(e) && e.kind === 'wrong-pin') {
-        setPin('');
-        setState({ name: 'pin', users, user, error: describePlexError(e) });
-      } else {
-        setState({ name: 'error', message: describePlexError(e), users });
-      }
-    }
-  };
-
-  const select = (users: PlexHomeUser[], user: PlexHomeUser) => {
-    if (user.uuid === view.connection.profileId) {
-      onCancel();
-    } else if (user.protected) {
-      setPin('');
-      setState({ name: 'pin', users, user });
-    } else {
-      choose(users, user);
-    }
-  };
-
   if (state.name === 'pin' || (state.name === 'switching' && state.user.protected)) {
     const user = state.user;
-    const press = (digit: string) => {
-      if (state.name !== 'pin') {
-        return;
-      }
-      const next = (pin + digit).slice(0, PIN_LENGTH);
-      setPin(next);
-      if (next.length === PIN_LENGTH) {
-        choose(state.users, user, next);
-      }
-    };
     return (
-      <AuthFrame onBack={() => (state.name === 'pin' ? setState({ name: 'list', users: state.users }) : undefined)}>
+      <AuthFrame onBack={backToList}>
         <HeroTitle>{`Enter PIN for ${user.name}`}</HeroTitle>
         <Text style={authStyles.lead}>This is the profile's Plex PIN, not the link code.</Text>
         <View style={styles.dots} accessible accessibilityLabel={`${pin.length} of ${PIN_LENGTH} digits entered`}>
@@ -147,7 +73,7 @@ export function ProfilePickerScreen({ store, device, view, onSwitched, onCancel 
     );
   }
 
-  const users = state.name === 'list' || state.name === 'switching' ? state.users : state.name === 'error' ? state.users ?? [] : [];
+  const users = known;
   return (
     <AuthFrame onBack={onCancel}>
       <HeroTitle>Who's watching?</HeroTitle>
