@@ -29,6 +29,8 @@ export interface VideoSurfaceProps {
 
 export interface Platform {
   name: 'vega' | 'fireos';
+  /** The name servers list this device under (ASCII). Defaults to DEVICE_NAME ("Fire TV"). */
+  deviceName?: string;
   /** The media element and adaptive loader for this device, wrapped in the shared engine. */
   createPlayerEngine(): PlayerEngine;
   /** What the device decodes. Must resolve; fall back to safe defaults rather than reject. */
