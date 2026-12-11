@@ -20,8 +20,9 @@ export function designScale(windowWidth: number, windowHeight = 0): number {
 }
 
 /**
- * Read once: a TV window never changes size, and on phones and tablets the Android shell locks the app to
- * landscape before the first render. Every size in the app goes through this.
+ * Read once: a TV window never changes size. On phones and tablets these TV-layout sizes are only used by the
+ * screens that lock landscape (sign-in, server settings, the player; see src/touch/), so the scale assumes the
+ * window's long side is its width whichever way the device is held at start-up. Every TV size goes through this.
  */
 const SCALE = (() => {
   const { width, height } = Dimensions.get('window');

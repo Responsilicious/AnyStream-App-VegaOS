@@ -1,7 +1,6 @@
 package com.anystream.anystream
 
 import android.app.UiModeManager
-import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -34,19 +33,14 @@ class MainActivity : ReactActivity() {
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
 
   /**
-   * Phones and tablets get the TV layout full screen: landscape only (the 16:9 design is scaled to fit the
-   * height, see packages/core/src/layout.ts), status and navigation bars hidden until swiped in, and the
-   * picture drawn under a camera cutout (the design keeps a 96 design-pixel margin on each side). The
-   * orientation is set before the first layout so JavaScript never sees a portrait window. TVs keep the
-   * system defaults.
+   * Phones and tablets draw edge to edge (Android 15 and later insist on it): the touch interface pads itself
+   * with the safe-area insets, and the TV screens and the player hide the system bars through WindowModule.
+   * Rotation is left to the screens: the TV screens lock landscape, the touch interface turns freely. TVs keep
+   * the system defaults.
    */
   override fun onCreate(savedInstanceState: Bundle?) {
-    val tv = isTelevision()
-    if (!tv) {
-      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-    }
     super.onCreate(savedInstanceState)
-    if (!tv) {
+    if (!isTelevision()) {
       WindowCompat.setDecorFitsSystemWindows(window, false)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         window.attributes =
@@ -59,22 +53,19 @@ class MainActivity : ReactActivity() {
               layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
       }
-      hideSystemBars()
     }
   }
 
-  /** The bars come back after a swipe or a dialog; hide them again whenever the app has focus. */
+  /** Set by WindowModule. While on, the bars are hidden again whenever the app gets focus back. */
+  var immersive = false
+
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
-    if (hasFocus && !isTelevision()) {
-      hideSystemBars()
+    if (hasFocus && immersive && !isTelevision()) {
+      val controller = WindowCompat.getInsetsController(window, window.decorView)
+      controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      controller.hide(WindowInsetsCompat.Type.systemBars())
     }
-  }
-
-  private fun hideSystemBars() {
-    val controller = WindowCompat.getInsetsController(window, window.decorView)
-    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-    controller.hide(WindowInsetsCompat.Type.systemBars())
   }
 
   private fun isTelevision(): Boolean {

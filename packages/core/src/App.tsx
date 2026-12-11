@@ -46,7 +46,8 @@ import { ProfilePickerScreen } from './screens/ProfilePickerScreen';
 import { QuickSwitcher } from './screens/QuickSwitcher';
 import { ServerManagerScreen } from './screens/ServerManagerScreen';
 import { SeriesPage } from './screens/SeriesPage';
-import { platform } from './platform';
+import { isTouch, platform } from './platform';
+import { TouchApp } from './touch/TouchApp';
 import { HiddenContinueStore } from './storage/hiddenStore';
 import { LibraryPrefsStore } from './library/prefsStore';
 import type { BrowseMemory } from './screens/BrowseScreen';
@@ -498,6 +499,23 @@ export const App = () => {
     [forgetBrowse],
   );
 
+  // Phones and tablets (docs/touch-ui.md): the touch interface turns freely and keeps the system bars; the TV
+  // screens still used there (sign-in, server settings) have only a landscape layout, so they lock landscape and
+  // go full screen, as does the player.
+  const touch = isTouch();
+  let touchMode: 'touch' | 'tv' | 'player' = 'touch';
+  if (touch && caps && startup !== 'checking') {
+    const library = !!session && !authStart && !panel && !alsoOnMenu && startup === 'ok';
+    touchMode = !library ? 'tv' : currentRoute(stack).name === 'player' ? 'player' : 'touch';
+  }
+  useEffect(() => {
+    const display = touch ? platform().display : undefined;
+    if (display) {
+      display.setOrientation(touchMode === 'touch' ? 'any' : 'landscape');
+      display.setImmersive(touchMode !== 'touch');
+    }
+  }, [touch, touchMode]);
+
   if (!caps || startup === 'checking') {
     return (
       <View style={styles.splash}>
@@ -658,6 +676,38 @@ export const App = () => {
         onOpen={() => undefined}
         onSwitch={openElsewhere}
         onClose={() => setAlsoOnMenu(undefined)}
+      />
+    );
+  }
+
+  if (touch && route.name !== 'player') {
+    return (
+      <TouchApp
+        provider={provider}
+        stack={stack}
+        hidden={hidden}
+        libraryPrefs={libraryPrefs}
+        serverName={serverName}
+        onSection={select}
+        onGoSection={goSection}
+        onOpen={open}
+        onPlay={play}
+        onBack={back}
+        onGenre={genre}
+        onViewAllContinue={viewAllContinue}
+        onServer={openSwitcher}
+        onManageServers={() => setPanel({ name: 'manager' })}
+        onAddServer={() => setPanel({ name: 'add' })}
+        onSwitchProfile={session.server.kind === 'plex' ? () => setPanel({ name: 'profiles' }) : undefined}
+        onSignOut={handleSignOut}
+        alsoOn={alsoOnButton}
+        search={{
+          controller: searchController,
+          activeKey: activeId,
+          defaultScope: defaultScope(searchController.sources(), activeId),
+          onOpen: openFromSearch,
+          onSwitchOpen: openElsewhere,
+        }}
       />
     );
   }

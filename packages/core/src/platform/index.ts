@@ -27,8 +27,35 @@ export interface VideoSurfaceProps {
   captionsStyle?: StyleProp<ViewStyle>;
 }
 
+/** Space the system bars and a camera cutout take at each edge, in layout units. */
+export interface SafeInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/**
+ * Window control on phones and tablets. The TV screens (sign-in, server settings) only have a landscape
+ * layout, so on a touch device they lock landscape and go full screen; the touch interface turns freely.
+ */
+export interface DisplayControl {
+  setOrientation(mode: 'landscape' | 'any'): void;
+  /** Hides the status and navigation bars until swiped in. */
+  setImmersive(on: boolean): void;
+}
+
 export interface Platform {
   name: 'vega' | 'fireos';
+  /**
+   * 'tv' (the default) shows the remote-driven TV interface; 'touch' shows the phone and tablet interface in
+   * src/touch/. The Fire OS build serves both, so it decides at start-up from the device's UI mode.
+   */
+  formFactor?: 'tv' | 'touch';
+  /** Orientation and system-bar control. Only touch devices need it. */
+  display?: DisplayControl;
+  /** Safe-area insets for the touch interface, as a React hook. Without it the edges are taken as clear. */
+  useSafeInsets?(): SafeInsets;
   /** The name servers list this device under (ASCII). Defaults to DEVICE_NAME ("Fire TV"). */
   deviceName?: string;
   /** The media element and adaptive loader for this device, wrapped in the shared engine. */
@@ -63,6 +90,22 @@ export function platform(): Platform {
 /** True once a shell has registered a platform (false in unit tests). */
 export function hasPlatform(): boolean {
   return current !== null;
+}
+
+/** True on phones and tablets (the touch interface). False in unit tests and on TVs. */
+export function isTouch(): boolean {
+  return current?.formFactor === 'touch';
+}
+
+const NO_INSETS: SafeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+function useNoInsets(): SafeInsets {
+  return NO_INSETS;
+}
+
+/** Safe-area insets on a touch device; zero where the platform has none. A React hook. */
+export function useSafeInsets(): SafeInsets {
+  return (current?.useSafeInsets ?? useNoInsets)();
 }
 
 export function useTVEventHandler(handler: (event: TVKeyEvent) => void): void {
