@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { MediaItem } from '../providers/types';
 import { Icon, type IconName } from './Icon';
 import { TOUCH_TARGET, touchColors as c, touchType as t } from './theme';
@@ -213,6 +213,8 @@ export function ScreenHeader({ title, onBack, right, edge }: { title?: string; o
 
 export interface SheetAction {
   label: string;
+  /** A heading shown above this row when it differs from the previous row's (Audio, Subtitles). */
+  section?: string;
   onPress: () => void;
   selected?: boolean;
   disabled?: boolean;
@@ -221,6 +223,8 @@ export interface SheetAction {
 /** A bottom sheet of choices (card menus, sort, tracks). Back or a tap outside closes it. */
 export function Sheet({ title, subtitle, actions, onClose, error }: { title: string; subtitle?: string; actions: SheetAction[]; onClose: () => void; error?: string | null }) {
   const insets = useSafeInsets();
+  // A phone on its side is short: the list scrolls inside the sheet so the title and the last row both stay on screen.
+  const { height } = useWindowDimensions();
   return (
     <Modal transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={styles.sheetScrim} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button" />
@@ -231,10 +235,15 @@ export function Sheet({ title, subtitle, actions, onClose, error }: { title: str
         </Text>
         {subtitle ? <Text style={styles.sheetSub}>{subtitle}</Text> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
-        <ScrollView style={{ maxHeight: 420 }}>
-          {actions.map(action => (
+        <ScrollView style={{ maxHeight: Math.min(480, height - insets.top - insets.bottom - 120) }}>
+          {actions.map((action, i) => (
+            <View key={`${action.section ?? ''}:${action.label}:${i}`}>
+            {action.section && action.section !== actions[i - 1]?.section ? (
+              <Text style={styles.sheetSection} accessibilityRole="header">
+                {action.section}
+              </Text>
+            ) : null}
             <Pressable
-              key={action.label}
               accessibilityRole="button"
               accessibilityState={{ selected: !!action.selected, disabled: !!action.disabled }}
               disabled={action.disabled}
@@ -243,6 +252,7 @@ export function Sheet({ title, subtitle, actions, onClose, error }: { title: str
               <Text style={[styles.sheetLabel, action.selected && { color: c.accent }]}>{action.label}</Text>
               {action.selected ? <Icon name="check" color={c.accent} size={18} /> : null}
             </Pressable>
+            </View>
           ))}
         </ScrollView>
       </View>
@@ -296,6 +306,7 @@ export const styles = StyleSheet.create({
   grabber: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: c.borderStrong, marginBottom: 12 },
   sheetTitle: { color: c.text, fontSize: t.heading, fontWeight: '700', paddingHorizontal: 12 },
   sheetSub: { color: c.textMuted, fontSize: t.caption, paddingHorizontal: 12, marginTop: 4 },
+  sheetSection: { color: c.textMuted, fontSize: t.caption, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase', paddingHorizontal: 12, paddingTop: 14, paddingBottom: 4 },
   sheetRow: { minHeight: 52, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sheetLabel: { color: c.text, fontSize: 16 },
   error: { color: c.danger, fontSize: t.body, paddingHorizontal: 12, marginTop: 8 },

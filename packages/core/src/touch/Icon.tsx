@@ -1,6 +1,6 @@
 import { Text, View } from 'react-native';
 
-export type IconName = 'home' | 'movies' | 'series' | 'search' | 'more' | 'back' | 'play' | 'check' | 'close' | 'chevron' | 'heart' | 'server' | 'plus';
+export type IconName = 'home' | 'movies' | 'series' | 'search' | 'more' | 'back' | 'play' | 'check' | 'close' | 'chevron' | 'heart' | 'server' | 'plus' | 'pause' | 'captions' | 'replay10' | 'forward10';
 
 /**
  * Line icons drawn with views, because the shared core takes no native SVG module. Each fits a size × size
@@ -163,6 +163,50 @@ export function Icon({ name, color, size = 22, filled }: { name: IconName; color
           <View style={{ position: 'absolute', width: w + 0.5, height: s * 0.7, backgroundColor: color }} />
         </View>
       );
+    case 'pause':
+      return (
+        <View style={{ width: s, height: s, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: s * 0.22, height: s * 0.7, backgroundColor: color, borderRadius: 1, marginRight: s * 0.16 }} />
+          <View style={{ width: s * 0.22, height: s * 0.7, backgroundColor: color, borderRadius: 1 }} />
+        </View>
+      );
+    case 'captions':
+      return (
+        <View style={{ width: s, height: s, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: s * 0.86, height: s * 0.64, borderWidth: w, borderColor: color, borderRadius: 4, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color, fontSize: s * 0.3, fontWeight: '800', includeFontPadding: false }} allowFontScaling={false}>
+              CC
+            </Text>
+          </View>
+        </View>
+      );
+    case 'replay10':
+    case 'forward10': {
+      const back = name === 'replay10';
+      return (
+        <View style={{ width: s, height: s, alignItems: 'center', justifyContent: 'center' }}>
+          <View
+            style={{
+              width: s * 0.84,
+              height: s * 0.84,
+              borderRadius: s,
+              borderWidth: w + 0.5,
+              borderColor: color,
+              borderTopColor: back ? 'transparent' : color,
+              borderRightColor: back ? color : 'transparent',
+              alignItems: 'center',
+              justifyContent: 'center',
+              transform: [{ rotate: back ? '-45deg' : '45deg' }],
+            }}>
+            <Text
+              style={{ color, fontSize: s * 0.3, fontWeight: '800', includeFontPadding: false, transform: [{ rotate: back ? '45deg' : '-45deg' }] }}
+              allowFontScaling={false}>
+              10
+            </Text>
+          </View>
+        </View>
+      );
+    }
     default:
       return <View style={{ width: s, height: s }} />;
   }

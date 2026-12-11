@@ -45,8 +45,16 @@ Sizes are plain dp, not the TV's 1080p design pixels; touch targets are at least
 - Search uses the phone keyboard; the cross-server search, copies and "switch server first" sheet are the same as on TV.
 - Edge to edge: content is padded with safe-area insets (react-native-safe-area-context in the Fire OS shell).
 
+## Player on touch
+
+The player stays full screen in landscape. Tap shows or hides the controls: back and title at the top, an
+audio and subtitles button (CC) when the title has a choice, back 10 s, play/pause and forward 10 s in the
+middle, and a progress bar you can drag along the bottom. Double tap the left or right third to skip 10 s. Audio
+and subtitles open as a bottom sheet (`touch/TrackSheet.tsx`); a choice reloads the stream at the same position,
+as on TV. The swipe gestures (seek, brightness, volume) are unchanged.
+
 ## Not done yet
 
-- A portrait player (video on top, details underneath); the player is the TV one, full screen in landscape.
+- A portrait player (video on top, details underneath); the player is full screen in landscape.
 - Audio, subtitle and version choice on the title page (the player's own menu has audio and subtitles).
 - Not yet tried on a real phone, tablet or foldable.
