@@ -117,6 +117,27 @@ Point the build at its `keystore.properties` (keys `storeFile`, `storePassword`,
 debug-signed APK can't be uploaded by mistake. Every Appstore update must be signed with the same key:
 back up the keystore and its password. The APK lands in `android/app/build/outputs/apk/release/`.
 
+#### Android phones and tablets, Google Play
+
+The same `apps/fireos` build runs on Android phones and tablets. On anything that is not a TV,
+`MainActivity` locks the app to landscape, hides the status and navigation bars until swiped in and
+draws under a camera cutout; `packages/core/src/layout.ts` fits the 16:9 design to the window's
+height when it is wider than 16:9, so a 20:9 phone shows the whole TV layout with longer rows.
+Taps work everywhere and the player has the touch gestures in `docs/player-skip.md`.
+
+Google Play takes an app bundle, not an APK, and Play App Signing re-signs it for users. Sign the
+upload with a Play upload key kept beside the Appstore one (its own `keystore.properties`), then:
+
+```sh
+cd apps/fireos/android
+ANYSTREAM_KEYSTORE_PROPERTIES=/path/to/play/keystore.properties ./gradlew bundleRelease    # app/build/outputs/bundle/release/app-release.aab
+ANYSTREAM_KEYSTORE_PROPERTIES=/path/to/play/keystore.properties ./gradlew assembleRelease  # an APK to sideload on a phone
+```
+
+`targetSdkVersion` is 36, which Play requires of new apps and updates from 31 Aug 2026. Play and the
+Appstore count `versionCode` separately, but one shared number keeps builds simple: raise it for any
+upload to either store.
+
 Runs on a Fire TV Stick Lite (Fire OS 7.7, 30 Oct 2026): Jellyfin, Plex and Emby sign-in, switching and
 playback checked there. See AGENTS.md "Fire OS" for what is still unverified.
 

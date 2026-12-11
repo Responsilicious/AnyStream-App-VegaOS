@@ -16,6 +16,9 @@
       android:banner="@drawable/tv_banner"
       android:usesCleartextTraffic="true"
       android:supportsRtl="true">
+      <!-- Android 16 ignores orientation locks on large screens for apps targeting API 36; this keeps tablets
+           in landscape (MainActivity locks phones and tablets to landscape, the TV layout has no portrait form). -->
+      <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true" />
       <activity
         android:name=".MainActivity"
         android:label="@string/app_name"
