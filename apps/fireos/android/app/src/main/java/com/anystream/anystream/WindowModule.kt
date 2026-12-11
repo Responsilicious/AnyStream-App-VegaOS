@@ -33,7 +33,7 @@ class WindowModule(context: ReactApplicationContext) : ReactContextBaseJavaModul
   fun setImmersive(on: Boolean) {
     val activity = reactApplicationContext.currentActivity ?: return
     activity.runOnUiThread {
-      (activity as? MainActivity)?.immersive = on
+      (activity as? MainActivity)?.wantsImmersive = on
       val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
       if (on) {
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

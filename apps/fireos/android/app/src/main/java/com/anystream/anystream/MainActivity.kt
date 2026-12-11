@@ -57,11 +57,11 @@ class MainActivity : ReactActivity() {
   }
 
   /** Set by WindowModule. While on, the bars are hidden again whenever the app gets focus back. */
-  var immersive = false
+  var wantsImmersive = false
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
-    if (hasFocus && immersive && !isTelevision()) {
+    if (hasFocus && wantsImmersive && !isTelevision()) {
       val controller = WindowCompat.getInsetsController(window, window.decorView)
       controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
       controller.hide(WindowInsetsCompat.Type.systemBars())
