@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { BackHandler, Image, StyleSheet, View } from 'react-native';
 import { EXPIRED_NOTICE, type AuthStart } from './authFlow';
 import { APP_VERSION, DEVICE_NAME, SEARCH_CONCURRENCY, SEARCH_SESSION_ENTRIES, SEARCH_SOURCE_DEADLINE_MS, STORE_BUILD } from './config';
@@ -53,6 +53,13 @@ import type { BrowseMemory } from './screens/BrowseScreen';
 import { SessionStore } from './storage/sessionStore';
 import { colors } from './theme';
 import { px } from './layout';
+import type { WindowMode } from './platform';
+import { isTouchUi, useWindowMode } from './touch/device';
+import { SourceSheet } from './touch/SourceSheet';
+import { TouchContinue, TouchGenreTitles } from './touch/TouchLists';
+import { TouchMovie } from './touch/TouchMovie';
+import { TouchSeries } from './touch/TouchSeries';
+import { TouchShell } from './touch/TouchShell';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const LOGO = require('./assets/logo.png');
@@ -76,6 +83,15 @@ type Panel =
   | { name: 'manager' }
   | { name: 'add'; start?: { provider: ServerKind; server?: ServerRecord; userName?: string } }
   | { name: 'profiles' };
+
+/**
+ * Phones and tablets: sets the window mode for the screen inside it (touch/device.ts). The setup screens are still
+ * the TV ones, drawn for a 16:9 landscape screen; the touch screens turn freely; the player is landscape.
+ */
+function Mode({ mode, children }: { mode: WindowMode; children: ReactElement }) {
+  useWindowMode(mode);
+  return children;
+}
 
 class SwitchRefused extends Error {
   constructor(readonly status: ConnectionStatus) {
@@ -498,6 +514,8 @@ export const App = () => {
     [forgetBrowse],
   );
 
+  const touch = isTouchUi();
+
   if (!caps || startup === 'checking') {
     return (
       <View style={styles.splash}>
@@ -511,6 +529,7 @@ export const App = () => {
   if (panel?.name === 'add' || (!hasConnections && !authStart)) {
     const firstRun = !session;
     return (
+      <Mode mode="tv">
       <AddServerFlow
         store={connections}
         device={device}
@@ -527,10 +546,12 @@ export const App = () => {
         onCancel={() => setPanel(hasConnections ? { name: 'manager' } : undefined)}
         onManage={() => setPanel({ name: 'manager' })}
       />
+      </Mode>
     );
   }
 
   const manager = (
+    <Mode mode="tv">
     <ServerManagerScreen
       store={connections}
       device={device}
@@ -557,6 +578,7 @@ export const App = () => {
       onActiveRemoved={() => show(undefined)}
       onBack={() => (session ? closePanel() : BackHandler.exitApp())}
     />
+    </Mode>
   );
 
   if (panel?.name === 'manager' && !authStart) {
@@ -565,6 +587,7 @@ export const App = () => {
 
   if (session && !authStart && panel?.name !== 'switcher' && (startup === 'unavailable' || startup === 'retrying')) {
     return (
+      <Mode mode="tv">
       <ServerUnavailableScreen
         server={session.server}
         checking={startup === 'retrying'}
@@ -581,11 +604,16 @@ export const App = () => {
         }
         onManageServers={connections.list().length > 1 ? () => setPanel({ name: 'manager' }) : undefined}
       />
+      </Mode>
     );
   }
 
   if (authStart) {
-    return <AuthFlow device={device} start={authStart} onSignedIn={handleSignedIn} />;
+    return (
+      <Mode mode="tv">
+        <AuthFlow device={device} start={authStart} onSignedIn={handleSignedIn} />
+      </Mode>
+    );
   }
 
   // Servers are saved but none is chosen (the active one was removed): show the list, never a silent pick.
@@ -595,6 +623,7 @@ export const App = () => {
 
   if (panel?.name === 'switcher') {
     return (
+      <Mode mode="tv">
       <QuickSwitcher
         store={connections}
         device={device}
@@ -606,12 +635,14 @@ export const App = () => {
         onAddServer={() => setPanel({ name: 'add' })}
         onManage={() => setPanel({ name: 'manager' })}
       />
+      </Mode>
     );
   }
 
   const activeView = activeId ? connections.get(activeId) : undefined;
   if (panel?.name === 'profiles' && activeView && activeId) {
     return (
+      <Mode mode="tv">
       <ProfilePickerScreen
         store={connections}
         device={device}
@@ -622,6 +653,7 @@ export const App = () => {
         }}
         onCancel={() => setPanel(undefined)}
       />
+      </Mode>
     );
   }
 
@@ -649,7 +681,7 @@ export const App = () => {
         }
       : undefined;
 
-  if (alsoOnMenu && pageItem) {
+  if (alsoOnMenu && pageItem && !touch) {
     return (
       <SourceMenu
         title={pageItem.title}
@@ -660,6 +692,78 @@ export const App = () => {
         onClose={() => setAlsoOnMenu(undefined)}
       />
     );
+  }
+
+  if (touch) {
+    return <Mode mode={route.name === 'player' ? 'player' : 'browse'}>{renderTouch()}</Mode>;
+  }
+
+  function renderTouch() {
+    if (!provider || !hidden || !session) {
+      return <View style={styles.splash} />;
+    }
+    const sheet =
+      alsoOnMenu && pageItem ? (
+        <SourceSheet
+          title={pageItem.title}
+          choices={copyChoices(alsoOnMenu, labels)}
+          mode="switch"
+          onOpen={() => undefined}
+          onSwitch={openElsewhere}
+          onClose={() => setAlsoOnMenu(undefined)}
+        />
+      ) : null;
+    switch (route.name) {
+      case 'player':
+        return (
+          <PlayerScreen key={route.item.id} provider={provider} item={route.item} choice={route.choice} onExit={back} onPlayNext={playNextEpisode} />
+        );
+      case 'detail':
+        return (
+          <View style={styles.fill}>
+            <TouchMovie provider={provider} item={route.item} onPlay={play} onOpen={open} onBack={back} alsoOn={alsoOnButton} />
+            {sheet}
+          </View>
+        );
+      case 'series':
+        return (
+          <View style={styles.fill}>
+            <TouchSeries provider={provider} series={route.item} entryEpisodeId={route.episodeId} onPlay={play} onBack={back} alsoOn={alsoOnButton} />
+            {sheet}
+          </View>
+        );
+      case 'genre':
+        return <TouchGenreTitles provider={provider} genre={route.genre} onOpen={open} onBack={back} />;
+      case 'continue':
+        return <TouchContinue provider={provider} hidden={hidden} onOpen={open} onBack={back} />;
+      default:
+        return (
+          <TouchShell
+            provider={provider}
+            section={route.section}
+            onSection={select}
+            onOpen={open}
+            onPlay={play}
+            onGenre={genre}
+            onSignOut={handleSignOut}
+            hidden={hidden}
+            onViewAllContinue={viewAllContinue}
+            serverName={serverName}
+            onServer={openSwitcher}
+            onManageServers={() => setPanel({ name: 'manager' })}
+            onSwitchProfile={session.server.kind === 'plex' ? () => setPanel({ name: 'profiles' }) : undefined}
+            libraryPrefs={libraryPrefs}
+            browseMemory={browseMemory}
+            search={{
+              controller: searchController,
+              activeKey: activeId,
+              defaultScope: defaultScope(searchController.sources(), activeId),
+              onOpen: openFromSearch,
+              onSwitchOpen: openElsewhere,
+            }}
+          />
+        );
+    }
   }
 
   switch (route.name) {
@@ -744,5 +848,6 @@ function serverRecord(view: ConnectionView): ServerRecord {
 
 const styles = StyleSheet.create({
   splash: { flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' },
+  fill: { flex: 1, backgroundColor: colors.background },
   splashLogo: { width: px(720), height: px(240) },
 });

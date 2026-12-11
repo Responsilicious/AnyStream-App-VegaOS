@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { isTouchUi } from '../touch/device';
 import { px } from '../layout';
 import {
   applyKey,
@@ -36,7 +37,40 @@ export const KEYBOARD_PANEL_WIDTH = KEY_COLUMNS * KEY_WIDTH + (KEY_COLUMNS - 1) 
  * The keyboard panel for the address, username and password fields (layouts in src/keyboard.ts). It opens
  * with focus on "a". Shift stays on until pressed again, which suits passwords with several capitals.
  */
-export function OnScreenKeyboard({ title, mode, value, onChange, onDone }: Props) {
+export function OnScreenKeyboard(props: Props) {
+  return isTouchUi() ? <DeviceKeyboard {...props} /> : <KeyGrid {...props} />;
+}
+
+/**
+ * Phones and tablets have a keyboard of their own: the panel holds a text box that opens it straight away,
+ * with the same title and Done. The field on the left still shows what is typed.
+ */
+function DeviceKeyboard({ title, mode, value, onChange, onDone }: Props) {
+  return (
+    <View style={styles.panel} accessibilityLabel={`${title} keyboard`}>
+      <Text style={styles.title}>{title}</Text>
+      <TextInput
+        autoFocus
+        value={value.text}
+        onChangeText={text => onChange({ text: text.slice(0, MAX_LENGTH[mode]), caret: Math.min(text.length, MAX_LENGTH[mode]) })}
+        secureTextEntry={mode === 'password'}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType={mode === 'server' ? 'url' : 'default'}
+        returnKeyType="done"
+        onSubmitEditing={onDone}
+        selectionColor={colors.accent}
+        style={styles.input}
+        accessibilityLabel={title}
+      />
+      <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={onDone} style={[styles.key, styles.done]}>
+        <Text style={styles.doneLabel}>Done</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function KeyGrid({ title, mode, value, onChange, onDone }: Props) {
   const [page, setPage] = useState<KeyPage>('letters');
   const [shift, setShift] = useState(false);
   const rows = keyboardRows(mode, page, shift);
@@ -129,4 +163,16 @@ const styles = StyleSheet.create({
   charLabel: { color: colors.text, fontSize: type.heading, fontWeight: '700' },
   controlLabel: { color: colors.text, fontSize: type.body, fontWeight: '600' },
   activeLabel: { color: colors.accentText },
+  doneLabel: { color: colors.accentText, fontSize: type.body, fontWeight: '700' },
+  input: {
+    height: px(90),
+    paddingHorizontal: px(24),
+    borderRadius: px(10),
+    borderWidth: focus.borderWidth,
+    borderColor: colors.accent,
+    backgroundColor: colors.background,
+    color: colors.text,
+    fontSize: type.heading,
+  },
+  done: { marginTop: px(24), marginBottom: px(KEY_GAP), backgroundColor: colors.accent, borderColor: colors.accent, alignSelf: 'flex-end', width: px(260) },
 });

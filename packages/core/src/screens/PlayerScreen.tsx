@@ -12,6 +12,9 @@ import { SEEK_DEBOUNCE_MS, SEEK_STEP_MS, SWIPE_STEP_DESIGN_PX, UP_NEXT_COUNTDOWN
 import { colors, focus, spacing, type } from '../theme';
 import { formatClock } from '../util/ticks';
 import { px, useScale } from '../layout';
+import { isTouchUi, useInsets } from '../touch/device';
+import { Icon } from '../touch/Icon';
+import { TrackSheet } from '../touch/TitleParts';
 
 interface Props {
   provider: MediaProvider;
@@ -30,12 +33,17 @@ const SEEK_BADGE_LINGER_MS = 600;
 const LEVEL_LINGER_MS = 800;
 /** Treat the end as reached this close to it: the last frames can report `ended` a little early or late. */
 const END_SLACK_MS = 5000;
+/** Two taps this close together on the left or right third of the picture skip back or forward. */
+const DOUBLE_TAP_MS = 300;
 
 type UpNextButton = 'play' | 'credits';
 
 export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Props) {
   const { VideoSurface } = platform();
   const playback = usePlayback(provider, item, choice);
+  // Phones and tablets: on-screen controls, tap to show or hide them, double tap the sides to skip.
+  const touch = isTouchUi();
+  const insets = useInsets();
   const scale = useScale();
   const win = useWindowDimensions();
   const [overlayVisible, setOverlayVisible] = useState(true);
@@ -300,8 +308,31 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
   );
 
   // The responder is made once; it reads the latest values through this ref.
-  const live = useRef({ playback, showOverlay, stepWidth: scale(SWIPE_STEP_DESIGN_PX), win });
-  live.current = { playback, showOverlay, stepWidth: scale(SWIPE_STEP_DESIGN_PX), win };
+  // A tap shows the controls (on a touch screen it hides them again); a quick second tap on the left or right
+  // third skips back or forward instead.
+  const lastTap = useRef<{ at: number; side: 'left' | 'right' | 'middle' } | null>(null);
+  const onTap = (x: number) => {
+    const third = win.width / 3;
+    const side = x < third ? 'left' : x > 2 * third ? 'right' : 'middle';
+    const now = Date.now();
+    const previous = lastTap.current;
+    lastTap.current = { at: now, side };
+    if (touch && side !== 'middle' && previous && previous.side === side && now - previous.at < DOUBLE_TAP_MS) {
+      nudge(side === 'left' ? -SEEK_STEP_MS : SEEK_STEP_MS);
+      showOverlay();
+      return;
+    }
+    if (touch && overlayVisible) {
+      setOverlayVisible(false);
+      if (hideTimer.current) {
+        clearTimeout(hideTimer.current);
+      }
+      return;
+    }
+    showOverlay();
+  };
+  const live = useRef({ playback, showOverlay, onTap, stepWidth: scale(SWIPE_STEP_DESIGN_PX), win });
+  live.current = { playback, showOverlay, onTap, stepWidth: scale(SWIPE_STEP_DESIGN_PX), win };
   const dragRef = useRef<
     | { kind: 'seek'; baseMs: number; deltaMs: number }
     | { kind: 'brightness' | 'volume'; startLevel: number }
@@ -366,11 +397,11 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
             setVolumeShown(level);
           }
         },
-        onPanResponderRelease: () => {
+        onPanResponderRelease: (_e, g) => {
           const drag = dragRef.current;
           dragRef.current = null;
           if (!drag) {
-            live.current.showOverlay();
+            live.current.onTap(g.x0);
             return;
           }
           if (drag.kind === 'seek') {
@@ -392,12 +423,68 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
     [],
   );
 
+  // Dragging along the progress bar of the touch controls: preview the time, seek on release.
+  const barWidth = useRef(1);
+  const scrubRef = useRef<{ startX: number } | null>(null);
+  const scrubber = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: e => {
+          const { playback: p } = live.current;
+          if (p.durationMs <= 0) {
+            return;
+          }
+          scrubRef.current = { startX: e.nativeEvent.locationX };
+          const at = Math.max(0, Math.min(1, e.nativeEvent.locationX / barWidth.current)) * p.durationMs;
+          setSwipe({ baseMs: 0, deltaMs: at });
+          live.current.showOverlay();
+        },
+        onPanResponderMove: (_e, g) => {
+          const { playback: p } = live.current;
+          if (!scrubRef.current || p.durationMs <= 0) {
+            return;
+          }
+          const at = Math.max(0, Math.min(1, (scrubRef.current.startX + g.dx) / barWidth.current)) * p.durationMs;
+          setSwipe({ baseMs: 0, deltaMs: Math.min(at, p.durationMs - 1000) });
+          live.current.showOverlay();
+        },
+        onPanResponderRelease: (_e, g) => {
+          const { playback: p } = live.current;
+          const start = scrubRef.current;
+          scrubRef.current = null;
+          setSwipe(null);
+          if (start && p.durationMs > 0) {
+            const at = Math.max(0, Math.min(1, (start.startX + g.dx) / barWidth.current)) * p.durationMs;
+            p.seekTo(Math.min(at, p.durationMs - 1000));
+          }
+          live.current.showOverlay();
+        },
+        onPanResponderTerminate: () => {
+          scrubRef.current = null;
+          setSwipe(null);
+        },
+      }),
+    [],
+  );
+
   // ---- Drawing --------------------------------------------------------------------------------------------
 
   const shownPosition = swipe ? swipe.baseMs + swipe.deltaMs : playback.positionMs;
   const progress = playback.durationMs > 0 ? Math.min(1, Math.max(0, shownPosition / playback.durationMs)) : 0;
   const busy = playback.state === 'loading' || playback.state === 'buffering';
-  const seekLabel = swipe ? (swipe.deltaMs !== 0 ? formatSeekDelta(swipe.deltaMs) : null) : seekBadge !== 0 ? formatSeekDelta(seekBadge) : null;
+  const scrubbing = scrubRef.current !== null;
+  const seekLabel = swipe
+    ? scrubbing
+      ? formatClock(shownPosition)
+      : swipe.deltaMs !== 0
+        ? formatSeekDelta(swipe.deltaMs)
+        : null
+    : seekBadge !== 0
+      ? formatSeekDelta(seekBadge)
+      : null;
 
   return (
     <View style={styles.screen}>
@@ -429,7 +516,7 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
         <View style={styles.seekBadgeWrap} pointerEvents="none">
           <View style={styles.seekBadge}>
             <Text style={styles.seekBadgeText}>{seekLabel}</Text>
-            {swipe ? <Text style={styles.seekBadgeTime}>{formatClock(shownPosition)}</Text> : null}
+            {swipe && !scrubbing ? <Text style={styles.seekBadgeTime}>{formatClock(shownPosition)}</Text> : null}
           </View>
         </View>
       ) : null}
@@ -450,6 +537,58 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
           <Text style={styles.errorBody}>{playback.error}</Text>
           <FocusButton label="Back" primary preferred onPress={onExit} />
         </View>
+      ) : touch ? (
+        overlayVisible && (
+          <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+            <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.touchShade]} />
+            <View style={[styles.touchTop, { paddingTop: insets.top + 8, paddingLeft: insets.left + 8, paddingRight: insets.right + 8 }]}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onExit} hitSlop={8} style={styles.touchIcon}>
+                <Icon name="back" size={26} color={colors.text} />
+              </Pressable>
+              <Text style={styles.touchTitle} numberOfLines={1}>
+                {item.kind === 'episode' && episodeCode(item) ? `${episodeCode(item)}  ${item.title}` : item.title}
+              </Text>
+              {playback.tracks && (playback.tracks.audio.length > 1 || playback.tracks.subtitles.length > 0) ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Audio and subtitles" onPress={() => setMenuOpen(true)} hitSlop={8} style={styles.touchIcon}>
+                  <Icon name="captions" size={26} color={colors.text} />
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={styles.touchCenter} pointerEvents="box-none">
+              <Pressable accessibilityRole="button" accessibilityLabel="Back 10 seconds" onPress={() => { nudge(-SEEK_STEP_MS); showOverlay(); }} style={styles.touchSkip}>
+                <Icon name="replay10" size={38} color={colors.text} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={playback.state === 'paused' ? 'Play' : 'Pause'}
+                onPress={() => {
+                  playback.togglePlayPause();
+                  showOverlay();
+                }}
+                style={styles.touchPlay}>
+                {busy ? <ActivityIndicator color={colors.text} size="large" /> : <Icon name={playback.state === 'paused' ? 'play' : 'pause'} size={40} color={colors.text} />}
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Forward 10 seconds" onPress={() => { nudge(SEEK_STEP_MS); showOverlay(); }} style={styles.touchSkip}>
+                <Icon name="forward10" size={38} color={colors.text} />
+              </Pressable>
+            </View>
+            <View style={[styles.touchBottom, { paddingBottom: insets.bottom + 12, paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]}>
+              <Text style={styles.touchTime}>{formatClock(shownPosition)}</Text>
+              <View
+                style={styles.touchBar}
+                onLayout={e => {
+                  barWidth.current = Math.max(1, e.nativeEvent.layout.width);
+                }}
+                {...scrubber.panHandlers}>
+                <View style={styles.touchTrack}>
+                  <View style={[styles.barFill, { width: `${Math.round(progress * 100)}%` }]} />
+                </View>
+                <View style={[styles.touchThumb, { left: `${Math.round(progress * 1000) / 10}%` }]} />
+              </View>
+              <Text style={styles.touchTime}>{formatClock(playback.durationMs)}</Text>
+            </View>
+          </View>
+        )
       ) : (
         overlayVisible && (
           <View style={styles.overlay} pointerEvents="none">
@@ -515,7 +654,18 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
         </View>
       ) : null}
 
-      {menuOpen && !playback.error ? (
+      {touch ? (
+        <TrackSheet
+          visible={menuOpen && !playback.error}
+          tracks={playback.tracks}
+          selection={playback.selection}
+          busy={menuBusy}
+          error={menuError}
+          onChoose={change => void chooseTracks(change)}
+          onClose={closeMenu}
+        />
+      ) : null}
+      {menuOpen && !playback.error && !touch ? (
         <TrackMenu
           tracks={playback.tracks}
           selection={playback.selection}
@@ -606,6 +756,18 @@ const styles = StyleSheet.create({
   upNextHeading: { color: colors.textMuted, fontSize: type.caption, fontWeight: '700', textTransform: 'uppercase' },
   upNextTitle: { color: colors.text, fontSize: type.card, fontWeight: '700', marginTop: px(6), marginBottom: px(20) },
   upNextButtons: { flexDirection: 'row', gap: px(16) },
+  touchShade: { backgroundColor: 'rgba(0,0,0,0.45)' },
+  touchTop: { flexDirection: 'row', alignItems: 'center' },
+  touchIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  touchTitle: { flex: 1, color: colors.text, fontSize: 17, fontWeight: '700', marginHorizontal: 8 },
+  touchCenter: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  touchSkip: { width: 64, height: 64, alignItems: 'center', justifyContent: 'center', marginHorizontal: 28 },
+  touchPlay: { width: 76, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(23,33,49,0.7)' },
+  touchBottom: { flexDirection: 'row', alignItems: 'center' },
+  touchTime: { color: colors.text, fontSize: 13, fontWeight: '600', minWidth: 52, textAlign: 'center' },
+  touchBar: { flex: 1, height: 36, justifyContent: 'center', marginHorizontal: 8 },
+  touchTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)', overflow: 'hidden' },
+  touchThumb: { position: 'absolute', width: 14, height: 14, borderRadius: 7, marginLeft: -7, backgroundColor: colors.accent },
   errorPanel: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.85)', padding: spacing.safeMargin },
   errorTitle: { color: colors.text, fontSize: type.title, fontWeight: '800', marginBottom: spacing.gap },
   errorBody: { color: colors.textMuted, fontSize: type.body, textAlign: 'center', marginBottom: spacing.gapLarge, maxWidth: px(800) },

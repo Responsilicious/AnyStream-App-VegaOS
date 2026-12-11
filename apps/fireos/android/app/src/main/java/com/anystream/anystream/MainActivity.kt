@@ -34,17 +34,15 @@ class MainActivity : ReactActivity() {
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
 
   /**
-   * Phones and tablets get the TV layout full screen: landscape only (the 16:9 design is scaled to fit the
-   * height, see packages/core/src/layout.ts), status and navigation bars hidden until swiped in, and the
-   * picture drawn under a camera cutout (the design keeps a 96 design-pixel margin on each side). The
-   * orientation is set before the first layout so JavaScript never sees a portrait window. TVs keep the
-   * system defaults.
+   * Phones and tablets. The app picks one of three window modes as screens change (SystemUiModule):
+   * - "browse": the touch interface, any orientation, status and navigation bars shown (JavaScript pads for
+   *   them with the insets SystemUiModule reports);
+   * - "tv": the 16:9 TV screens still used for setting up servers, landscape and full screen;
+   * - "player": landscape and full screen.
+   * All three draw edge to edge and under a camera cutout. TVs keep the system defaults throughout.
    */
   override fun onCreate(savedInstanceState: Bundle?) {
     val tv = isTelevision()
-    if (!tv) {
-      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-    }
     super.onCreate(savedInstanceState)
     if (!tv) {
       WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -59,15 +57,37 @@ class MainActivity : ReactActivity() {
               layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
       }
+      applyWindowMode(windowMode)
+    }
+  }
+
+  /** The bars come back after a swipe or a dialog; in the full-screen modes hide them again on focus. */
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus && !isTelevision() && windowMode != MODE_BROWSE) {
       hideSystemBars()
     }
   }
 
-  /** The bars come back after a swipe or a dialog; hide them again whenever the app has focus. */
-  override fun onWindowFocusChanged(hasFocus: Boolean) {
-    super.onWindowFocusChanged(hasFocus)
-    if (hasFocus && !isTelevision()) {
-      hideSystemBars()
+  /** Called on the UI thread by SystemUiModule. Unknown modes are ignored. */
+  fun applyWindowMode(mode: String) {
+    if (isTelevision()) {
+      return
+    }
+    windowMode = mode
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    when (mode) {
+      MODE_BROWSE -> {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        // Light icons: the app is dark.
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
+        controller.show(WindowInsetsCompat.Type.systemBars())
+      }
+      MODE_TV, MODE_PLAYER -> {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        hideSystemBars()
+      }
     }
   }
 
@@ -77,7 +97,7 @@ class MainActivity : ReactActivity() {
     controller.hide(WindowInsetsCompat.Type.systemBars())
   }
 
-  private fun isTelevision(): Boolean {
+  fun isTelevision(): Boolean {
     val uiMode = getSystemService(UI_MODE_SERVICE) as? UiModeManager
     return uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
         packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
@@ -103,9 +123,16 @@ class MainActivity : ReactActivity() {
     return super.dispatchKeyEvent(event)
   }
 
-  private companion object {
+  companion object {
+    const val MODE_BROWSE = "browse"
+    const val MODE_TV = "tv"
+    const val MODE_PLAYER = "player"
+
+    /** Kept across activity re-creation (rotation), so the new window comes back in the same mode. */
+    @JvmStatic var windowMode: String = MODE_BROWSE
+
     /** The same table as React Native's ReactAndroidHWInputDeviceHelper. */
-    val KEY_EVENTS_ACTIONS: Map<Int, String> =
+    private val KEY_EVENTS_ACTIONS: Map<Int, String> =
         mapOf(
             KeyEvent.KEYCODE_DPAD_CENTER to "select",
             KeyEvent.KEYCODE_ENTER to "select",

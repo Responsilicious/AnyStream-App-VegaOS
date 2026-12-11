@@ -27,8 +27,35 @@ export interface VideoSurfaceProps {
   captionsStyle?: StyleProp<ViewStyle>;
 }
 
+/**
+ * Phones and tablets: how the window is set up for what is on screen. 'browse' is the touch interface in any
+ * orientation with the system bars showing; 'tv' the 16:9 TV screens (server setup), landscape and full screen;
+ * 'player' landscape and full screen.
+ */
+export type WindowMode = 'browse' | 'tv' | 'player';
+
+/** How far the status bar, navigation bar and any camera cutout reach in from each edge, in layout units. */
+export interface Insets {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+export interface SystemUi {
+  setMode(mode: WindowMode): void;
+  getInsets(): Promise<Insets>;
+}
+
 export interface Platform {
   name: 'vega' | 'fireos';
+  /**
+   * 'phone' and 'tablet' get the touch interface (src/touch/); 'tv', or nothing, the 10-foot one. A tablet is a
+   * touch device whose shorter side is at least 600 layout units.
+   */
+  formFactor?: 'tv' | 'phone' | 'tablet';
+  /** Window mode and insets on phones and tablets. Optional: without it the touch interface assumes no insets. */
+  systemUi?: SystemUi;
   /** The name servers list this device under (ASCII). Defaults to DEVICE_NAME ("Fire TV"). */
   deviceName?: string;
   /** The media element and adaptive loader for this device, wrapped in the shared engine. */
