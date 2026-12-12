@@ -62,3 +62,29 @@ function sessionValue(initial: number) {
 
 export const sessionVolume = sessionValue(1);
 export const sessionBrightness = sessionValue(1);
+
+// ---- Taps (touch screens) ---------------------------------------------------------------------------------
+
+/** Two taps this close together on the left or right third of the picture skip back or forward. */
+export const DOUBLE_TAP_MS = 300;
+
+export type TapSide = 'left' | 'middle' | 'right';
+
+/** Which third of a `width`-wide picture a tap at `x` landed in. */
+export function tapSide(x: number, width: number): TapSide {
+  const third = width / 3;
+  return x < third ? 'left' : x > 2 * third ? 'right' : 'middle';
+}
+
+/**
+ * What a tap on the picture does on a touch screen. A single tap plays or pauses (and shows the controls). A
+ * quick second tap on the same side third skips instead, so a tap on a side third `wait`s for
+ * {@link DOUBLE_TAP_MS} before it pauses; a tap in the middle third pauses at once.
+ */
+export type TapAction = 'toggle' | 'wait' | 'skipBack' | 'skipForward';
+export function touchTapAction(side: TapSide, previous: { at: number; side: TapSide } | null, now: number): TapAction {
+  if (side !== 'middle' && previous && previous.side === side && now - previous.at < DOUBLE_TAP_MS) {
+    return side === 'left' ? 'skipBack' : 'skipForward';
+  }
+  return side === 'middle' ? 'toggle' : 'wait';
+}
