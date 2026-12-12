@@ -30,7 +30,7 @@ The source of truth is [docs/plan.pdf](docs/plan.pdf); for Home and the visual s
 - **Product:** one app that feels like Netflix but plays from the user's own Jellyfin and Plex servers, shipped to the Amazon Appstore at store quality.
 - **Server model:** one active server at a time. Home, libraries and Continue Watching show only the active server. Search is the only thing that spans every signed-in server; hits for the same title are grouped by external IDs (TMDB/IMDb/TVDB, then title + year) and offer "Switch to <server>?" / "Also on <server>".
 - **v1 goals:** Jellyfin (password, Quick Connect) and Plex (PIN at plex.tv/link) sign-in with multiple servers; Netflix-style home (hero, rows, zoom-on-focus posters); reliable direct play / HLS transcode; resume, watched state and progress synced; profiles with "Who's watching?".
-- **Out of scope for v1:** live TV/DVR, music, offline downloads, casting. Trickplay, Skip Intro and next-episode autoplay are v1.1.
+- **Out of scope for v1:** live TV/DVR, music, offline downloads, casting. Trickplay is v1.1. Skip Intro / Recap / Credits, Up Next and swipe to seek were added 9 Dec 2026 (docs/player-skip.md).
 - **Test server:** your Jellyfin at `watch.example.com` (HTTPS via Caddy).
 
 | Milestone | Weeks (est.) | Scope | State |
@@ -99,6 +99,7 @@ Run `npm run typecheck && npm test` before calling any change done.
 App.tsx  ── probes device codecs, loads session, picks a screen
   ├─ screens/AuthFlow          Welcome → Connect (network search) → Sign in or Quick Connect (docs/sign-in.md)
   ├─ screens/BrowseScreen      Movies / Series: library tabs, Filters & Sort drawer, chips, paged grid (docs/library-filters.md)
+  ├─ screens/CollectionsScreen Jellyfin collections: search, sort, poster grid; CollectionScreen for one collection (docs/collections.md)
   ├─ screens/LibraryScreen     plain poster grid (genre pages)
   └─ screens/PlayerScreen      video surface, captions, remote keys
          └─ player/usePlayback (React binding)
@@ -110,6 +111,7 @@ providers/jellyfin/ http client, probe, auth, items, playback decision, DevicePr
 providers/emby/     Emby-only calls (public users); browsing and playback reuse providers/jellyfin (docs/emby.md)
 storage/            SessionStore over KeyValueStore (MMKV on device, MemoryStore fallback)
 library/            filter/sort state, saved views per server/viewer/library/page, query transaction (BrowseController)
+                    collections.ts: collection sorts, saved sorts, member routing (read-only; never plays or writes)
 search/             cross-server search: external ids, matching, SearchController, sources/labels (docs/cross-server-search.md)
 util/               url candidates/query building, Jellyfin ticks, device id
 config.ts, theme.ts constants and the 10-foot UI palette/sizes

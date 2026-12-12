@@ -1,6 +1,16 @@
 package com.anystream.anystream
 
+import android.app.UiModeManager
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
 import android.view.KeyEvent
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.ReactApplication
@@ -22,6 +32,56 @@ class MainActivity : ReactActivity() {
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
+
+  /**
+   * Phones and tablets get the TV layout full screen: landscape only (the 16:9 design is scaled to fit the
+   * height, see packages/core/src/layout.ts), status and navigation bars hidden until swiped in, and the
+   * picture drawn under a camera cutout (the design keeps a 96 design-pixel margin on each side). The
+   * orientation is set before the first layout so JavaScript never sees a portrait window. TVs keep the
+   * system defaults.
+   */
+  override fun onCreate(savedInstanceState: Bundle?) {
+    val tv = isTelevision()
+    if (!tv) {
+      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+    super.onCreate(savedInstanceState)
+    if (!tv) {
+      WindowCompat.setDecorFitsSystemWindows(window, false)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        window.attributes =
+            window.attributes.apply {
+              layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        window.attributes =
+            window.attributes.apply {
+              layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+      }
+      hideSystemBars()
+    }
+  }
+
+  /** The bars come back after a swipe or a dialog; hide them again whenever the app has focus. */
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus && !isTelevision()) {
+      hideSystemBars()
+    }
+  }
+
+  private fun hideSystemBars() {
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    controller.hide(WindowInsetsCompat.Type.systemBars())
+  }
+
+  private fun isTelevision(): Boolean {
+    val uiMode = getSystemService(UI_MODE_SERVICE) as? UiModeManager
+    return uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+        packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+  }
 
   /**
    * react-native-tvos 0.83 only turns remote keys into `onHWKeyEvent` (what `useTVEventHandler` listens to)

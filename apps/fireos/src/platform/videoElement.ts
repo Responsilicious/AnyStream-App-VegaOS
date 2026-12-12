@@ -28,6 +28,7 @@ export class FireVideoElement implements MediaElementLike {
   seekTo: ((seconds: number) => void) | null = null;
 
   private source = '';
+  private level = 1;
   private listeners = new Map<string, Set<Listener>>();
   private watchers = new Set<() => void>();
   /** A seek asked for before the player had loaded, applied on the first onLoad. */
@@ -48,6 +49,19 @@ export class FireVideoElement implements MediaElementLike {
     if (this.autoplay && value) {
       this.paused = false;
     }
+    this.bump();
+  }
+
+  /** The player's volume, 0 to 1, passed to <Video volume>. */
+  get volume(): number {
+    return this.level;
+  }
+
+  set volume(value: number) {
+    if (value === this.level) {
+      return;
+    }
+    this.level = value;
     this.bump();
   }
 

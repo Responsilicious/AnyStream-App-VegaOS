@@ -16,6 +16,14 @@ describe('designScale', () => {
     expect(designScale(3840)).toBe(2);
   });
 
+  it('fits a window wider than 16:9 by its height', () => {
+    // A 20:9 phone in landscape: 915 x 412 layout units.
+    expect(designScale(915, 412)).toBeCloseTo(412 / 1080);
+    // 16:9 gives the same answer as width alone; a taller window is still limited by its width.
+    expect(designScale(960, 540)).toBe(0.5);
+    expect(designScale(1280, 800)).toBe(1280 / 1920);
+  });
+
   it('falls back to 1 for a zero or missing width', () => {
     expect(designScale(0)).toBe(1);
   });

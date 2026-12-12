@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AudioOutput, MediaItem, PlaybackProvider, StartChoice, TrackInfo, TrackSelection } from '../providers/types';
 import { SEEK_STEP_MS } from '../config';
 import { platform } from '../platform';
+import { sessionVolume } from './gestures';
 import { PlaybackController } from './PlaybackController';
 import type { EngineState, PlayerEngine } from './PlayerEngine';
 
@@ -16,6 +17,10 @@ export interface PlaybackView {
   onCaptionViewDestroyed(handle: string): void;
   togglePlayPause(): void;
   seekBy(deltaMs: number): void;
+  /** The player's volume, 0 to 1. */
+  setVolume(level: number): void;
+  /** Jumps straight to a position (skip buttons, swipe), dropping any skip presses still waiting. */
+  seekTo(ms: number): void;
   skipForward(): void;
   skipBack(): void;
   /** The file's audio and subtitle tracks, once the server has said. */
@@ -55,6 +60,8 @@ export function usePlayback(
   useEffect(() => {
     let cancelled = false;
     const engine = platform().createPlayerEngine();
+    // The volume a viewer set carries on to the next episode.
+    engine.setVolume(sessionVolume.get());
     const controller = new PlaybackController({ provider, engine, audioOutput: audioOutputRef.current });
     engineRef.current = engine;
     controllerRef.current = controller;
@@ -132,6 +139,11 @@ export function usePlayback(
 
   const togglePlayPause = useCallback(() => engineRef.current?.togglePlayPause(), []);
   const seekBy = useCallback((deltaMs: number) => engineRef.current?.seekBy(deltaMs), []);
+  const setVolume = useCallback((level: number) => {
+    sessionVolume.set(level);
+    engineRef.current?.setVolume(level);
+  }, []);
+  const seekTo = useCallback((ms: number) => engineRef.current?.seekTo(ms), []);
   const skipForward = useCallback(() => engineRef.current?.seekBy(SEEK_STEP_MS), []);
   const skipBack = useCallback(() => engineRef.current?.seekBy(-SEEK_STEP_MS), []);
   const changeTracks = useCallback(async (change: Partial<TrackSelection>) => {
@@ -152,6 +164,8 @@ export function usePlayback(
     onCaptionViewDestroyed,
     togglePlayPause,
     seekBy,
+    seekTo,
+    setVolume,
     skipForward,
     skipBack,
     tracks,
