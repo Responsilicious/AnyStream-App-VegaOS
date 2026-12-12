@@ -31,7 +31,7 @@ import {
   type RouteStack,
   type Section,
 } from './navigation';
-import { isJellyfinFamily, type DeviceCapabilities, type MediaItem, type MediaProvider, type ServerKind, type ServerRecord, type Session, type StartChoice } from './providers/types';
+import { isJellyfinFamily, type AudioOutput, type DeviceCapabilities, type MediaItem, type MediaProvider, type ServerKind, type ServerRecord, type Session, type StartChoice } from './providers/types';
 import { SEARCH_DEBOUNCE_MS } from './search';
 import { findAlternatives, SearchController } from './search/controller';
 import type { SearchSource, SourceHit } from './search/model';
@@ -52,6 +52,7 @@ import { ServerManagerScreen } from './screens/ServerManagerScreen';
 import { SeriesPage } from './screens/SeriesPage';
 import { platform } from './platform';
 import { HiddenContinueStore } from './storage/hiddenStore';
+import { AudioPrefsStore } from './storage/audioPrefs';
 import { LibraryPrefsStore } from './library/prefsStore';
 import { CollectionPrefsStore, type MemberTarget } from './library/collections';
 import type { BrowseMemory } from './screens/BrowseScreen';
@@ -97,6 +98,8 @@ export const App = () => {
   const connections = useMemo(() => new ConnectionStore(kv), [kv]);
   const libraryPrefs = useMemo(() => new LibraryPrefsStore(kv), [kv]);
   const collectionPrefs = useMemo(() => new CollectionPrefsStore(kv), [kv]);
+  const audioPrefs = useMemo(() => new AudioPrefsStore(kv), [kv]);
+  const saveAudioOutput = useCallback((output: AudioOutput) => audioPrefs.set(output), [audioPrefs]);
   const device = useMemo<DeviceInfo>(
     () => ({ id: store.getDeviceId(), name: platform().deviceName ?? DEVICE_NAME, version: APP_VERSION }),
     [store],
@@ -715,6 +718,8 @@ export const App = () => {
           provider={provider}
           item={route.item}
           choice={route.choice}
+          audioOutput={audioPrefs.get()}
+          onAudioOutputChange={saveAudioOutput}
           onExit={back}
           onPlayNext={playNextEpisode}
         />
