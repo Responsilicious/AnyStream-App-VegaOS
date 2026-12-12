@@ -12,6 +12,7 @@ import type {
   LibraryView,
   MediaItem,
   MediaProvider,
+  MediaSegment,
   MediaVersion,
   PlaybackDecision,
   PlaybackOptions,
@@ -38,6 +39,7 @@ import {
 import { countPlexLibrary, fetchPlexCapabilities, fetchPlexFacets, queryPlexLibrary } from './library';
 import { fetchPlexVersions, getPlexPlayback, reportPlex, stopPlexTranscode } from './playback';
 import { canScanPlex, scanPlex } from './scan';
+import { fetchPlexSegments } from './segments';
 
 /**
  * One Plex media server for one account. The session's token is that server's own access token from
@@ -103,6 +105,10 @@ export class PlexProvider implements MediaProvider {
 
   getVersions(id: string): Promise<MediaVersion[]> {
     return fetchPlexVersions(this.http, id);
+  }
+
+  getSegments(id: string, signal?: AbortSignal): Promise<MediaSegment[]> {
+    return fetchPlexSegments(this.http, id, signal);
   }
 
   getSimilar(id: string): Promise<MediaItem[]> {
