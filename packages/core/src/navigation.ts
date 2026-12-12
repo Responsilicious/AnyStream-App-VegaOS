@@ -111,6 +111,17 @@ export function playItem(stack: RouteStack, item: MediaItem, choice?: StartChoic
   return [...base, choice ? { name: 'player', item, choice } : { name: 'player', item }];
 }
 
+/**
+ * Up Next: the player moves on to the next episode in place, so Back still leaves to the page playback started
+ * from. A series page underneath selects the new episode, as `playItem` does.
+ */
+export function playNext(stack: RouteStack, item: MediaItem): RouteStack {
+  if (currentRoute(stack).name !== 'player') {
+    return stack;
+  }
+  return playItem(stack.slice(0, -1), item);
+}
+
 /** A top bar entry was chosen while a title page is showing: back to that section, dropping the pages. */
 export function goToSection(section: Section): RouteStack {
   return [{ name: 'library', section }];

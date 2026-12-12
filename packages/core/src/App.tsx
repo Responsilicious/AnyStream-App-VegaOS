@@ -26,6 +26,7 @@ import {
   openItem,
   openSeries,
   playItem,
+  playNext,
   selectSection,
   type RouteStack,
   type Section,
@@ -97,7 +98,7 @@ export const App = () => {
   const libraryPrefs = useMemo(() => new LibraryPrefsStore(kv), [kv]);
   const collectionPrefs = useMemo(() => new CollectionPrefsStore(kv), [kv]);
   const device = useMemo<DeviceInfo>(
-    () => ({ id: store.getDeviceId(), name: DEVICE_NAME, version: APP_VERSION }),
+    () => ({ id: store.getDeviceId(), name: platform().deviceName ?? DEVICE_NAME, version: APP_VERSION }),
     [store],
   );
 
@@ -506,6 +507,7 @@ export const App = () => {
     }
   }, [stack]);
   const back = useCallback(() => setStack(s => goBack(s)), []);
+  const playNextEpisode = useCallback((item: MediaItem) => setStack(s => playNext(s, item)), []);
   const hidden = useMemo(
     () => (session ? new HiddenContinueStore(kv, `${session.server.id}.${session.userId}`) : null),
     [kv, session],
@@ -706,7 +708,17 @@ export const App = () => {
 
   switch (route.name) {
     case 'player':
-      return <PlayerScreen provider={provider} item={route.item} choice={route.choice} onExit={back} />;
+      return (
+        <PlayerScreen
+          // A new episode is a new viewing: fresh player state, markers and Up Next.
+          key={route.item.id}
+          provider={provider}
+          item={route.item}
+          choice={route.choice}
+          onExit={back}
+          onPlayNext={playNextEpisode}
+        />
+      );
     case 'detail':
       return (
         <MoviePage

@@ -3,13 +3,30 @@ import { Dimensions, useWindowDimensions } from 'react-native';
 /** The design in docs/design.md is drawn at 1920 × 1080. */
 export const DESIGN_WIDTH = 1920;
 
-/** Layout units per design pixel for a window this wide. */
-export function designScale(windowWidth: number): number {
-  return windowWidth > 0 ? windowWidth / DESIGN_WIDTH : 1;
+/** The design is 16:9; the height it was drawn at. */
+export const DESIGN_HEIGHT = 1080;
+
+/**
+ * Layout units per design pixel for a window of this size. A 16:9 TV gives the same answer either way. A
+ * wider window (a phone in landscape is about 20:9) is limited by its height so the 1080-high design still
+ * fits top to bottom, and the extra width goes to rows and grids. Height 0 or unknown falls back to width.
+ */
+export function designScale(windowWidth: number, windowHeight = 0): number {
+  if (windowWidth <= 0) {
+    return 1;
+  }
+  const byWidth = windowWidth / DESIGN_WIDTH;
+  return windowHeight > 0 ? Math.min(byWidth, windowHeight / DESIGN_HEIGHT) : byWidth;
 }
 
-/** The window never changes size on a TV, so it is read once; every size in the app goes through this. */
-const SCALE = designScale(Dimensions.get('window').width);
+/**
+ * Read once: a TV window never changes size, and on phones and tablets the Android shell locks the app to
+ * landscape before the first render. Every size in the app goes through this.
+ */
+const SCALE = (() => {
+  const { width, height } = Dimensions.get('window');
+  return designScale(Math.max(width, height), Math.min(width, height));
+})();
 
 /**
  * Design pixels to layout units. Use it for every size, text included, so the screen keeps its proportions
@@ -21,8 +38,8 @@ export function px(designPx: number): number {
 
 /** The same conversion as a hook, for sizes worked out inside a component. */
 export function useScale(): (designPx: number) => number {
-  const { width } = useWindowDimensions();
-  const k = designScale(width);
+  const { width, height } = useWindowDimensions();
+  const k = designScale(width, height);
   return designPx => Math.max(1, Math.round(designPx * k));
 }
 

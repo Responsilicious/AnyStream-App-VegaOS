@@ -65,3 +65,18 @@ export const PLEX_PIN_POLL_MS = 2000;
 export const PLEX_MAX_BACKOFF_MS = 30000;
 /** How long each candidate address of a Plex server gets to answer /identity. */
 export const PLEX_PROBE_TIMEOUT_MS = 4000;
+
+/**
+ * Up Next (docs/player-skip.md): how long the countdown runs before the next episode starts, and, for an episode
+ * with no credits marker, how long before the end the card appears.
+ */
+export const UP_NEXT_COUNTDOWN_MS = 10000;
+export const UP_NEXT_FALLBACK_MS = 45000;
+/** A credits marker that ends this close to the end of the file is the closing credits, so it offers Up Next. */
+export const FINAL_CREDITS_SLACK_MS = 60000;
+
+/**
+ * Swipe to seek on touch screens: each stretch of this many design pixels (1920-wide design) moves one
+ * `SEEK_STEP_MS` step, so a swipe across the whole screen covers 20 steps (200 s).
+ */
+export const SWIPE_STEP_DESIGN_PX = 96;

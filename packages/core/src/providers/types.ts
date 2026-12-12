@@ -255,6 +255,18 @@ export interface PlaybackOptions {
   mediaSourceId?: string;
 }
 
+/**
+ * A stretch of a file the server has marked: an opening title sequence, a "previously on" recap, or end
+ * credits. Jellyfin calls credits "Outro"; Plex has intro and credits markers but no recaps.
+ */
+export type SegmentKind = 'intro' | 'recap' | 'credits';
+
+export interface MediaSegment {
+  kind: SegmentKind;
+  startMs: number;
+  endMs: number;
+}
+
 export type ProgressEvent = 'start' | 'progress' | 'pause' | 'resume' | 'stop';
 
 export interface ProgressReport {
@@ -302,6 +314,8 @@ export interface MediaProvider extends PlaybackProvider {
   getEpisodes(seriesId: string): Promise<MediaItem[]>;
   /** The playable versions of a movie or episode, with quality badges and tracks. Usually one. */
   getVersions(id: string): Promise<MediaVersion[]>;
+  /** Intro, recap and credits markers for one title, in time order. Empty when the server has none. */
+  getSegments(id: string, signal?: AbortSignal): Promise<MediaSegment[]>;
   /** Titles like this one, for "More like this". */
   getSimilar(id: string): Promise<MediaItem[]>;
   /** Titles in one genre, for a genre reel. Episodes are never included. */
