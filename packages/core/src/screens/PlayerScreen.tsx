@@ -3,7 +3,18 @@ import { ActivityIndicator, BackHandler, PanResponder, Pressable, StyleSheet, Te
 import { isTouch, platform, useSafeInsets, useTVEventHandler } from '../platform';
 import { FocusButton } from '../components/FocusButton';
 import { TrackMenu } from '../components/TrackMenu';
-import { classifyDrag, DRAG_START, dragLevel, sessionBrightness, sessionVolume, veilOpacity } from '../player/gestures';
+import {
+  classifyDrag,
+  DOUBLE_TAP_MS,
+  DRAG_START,
+  dragLevel,
+  sessionBrightness,
+  sessionVolume,
+  tapSide,
+  type TapSide,
+  touchTapAction,
+  veilOpacity,
+} from '../player/gestures';
 import { usePlayback } from '../player/usePlayback';
 import { episodeCode, formatSeekDelta, nextEpisodeAfter, skipPromptAt, swipeSeekDelta } from '../player/skip';
 import { describeError, isJellyfinError } from '../providers/jellyfin';
@@ -32,15 +43,13 @@ const SEEK_BADGE_LINGER_MS = 600;
 const LEVEL_LINGER_MS = 800;
 /** Treat the end as reached this close to it: the last frames can report `ended` a little early or late. */
 const END_SLACK_MS = 5000;
-/** Two taps this close together on the left or right third of the picture skip back or forward. */
-const DOUBLE_TAP_MS = 300;
 
 type UpNextButton = 'play' | 'credits';
 
 export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Props) {
   const { VideoSurface } = platform();
   const playback = usePlayback(provider, item, choice);
-  // Phones and tablets: on-screen controls, tap to show or hide them, double tap the sides to skip.
+  // Phones and tablets: on-screen controls, tap to play or pause, double tap the sides to skip.
   const touch = isTouch();
   const insets = useSafeInsets();
   const scale = useScale();
@@ -307,31 +316,46 @@ export function PlayerScreen({ provider, item, choice, onExit, onPlayNext }: Pro
   );
 
   // The responder is made once; it reads the latest values through this ref.
-  // A tap shows the controls (on a touch screen it hides them again); a quick second tap on the left or right
-  // third skips back or forward instead.
-  const lastTap = useRef<{ at: number; side: 'left' | 'right' | 'middle' } | null>(null);
+  // On a TV a tap (if one ever arrives) only shows the controls. On a touch screen a tap plays or pauses and shows
+  // the controls; a quick second tap on the left or right third skips back or forward instead, so a side tap
+  // waits DOUBLE_TAP_MS before it pauses.
+  const lastTap = useRef<{ at: number; side: TapSide } | null>(null);
+  const pendingTap = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPendingTap = () => {
+    if (pendingTap.current) {
+      clearTimeout(pendingTap.current);
+      pendingTap.current = null;
+    }
+  };
+  useEffect(() => cancelPendingTap, []);
+  const togglePause = () => {
+    playback.togglePlayPause();
+    showOverlay();
+  };
   const onTap = (x: number) => {
-    const third = win.width / 3;
-    const side = x < third ? 'left' : x > 2 * third ? 'right' : 'middle';
-    const now = Date.now();
-    const previous = lastTap.current;
-    lastTap.current = { at: now, side };
-    if (touch && side !== 'middle' && previous && previous.side === side && now - previous.at < DOUBLE_TAP_MS) {
-      nudge(side === 'left' ? -SEEK_STEP_MS : SEEK_STEP_MS);
+    if (!touch) {
       showOverlay();
       return;
     }
-    if (touch && overlayVisible) {
-      setOverlayVisible(false);
-      if (hideTimer.current) {
-        clearTimeout(hideTimer.current);
-      }
-      return;
+    const side = tapSide(x, win.width);
+    const now = Date.now();
+    const action = touchTapAction(side, lastTap.current, now);
+    lastTap.current = { at: now, side };
+    cancelPendingTap();
+    if (action === 'skipBack' || action === 'skipForward') {
+      nudge(action === 'skipBack' ? -SEEK_STEP_MS : SEEK_STEP_MS);
+      showOverlay();
+    } else if (action === 'toggle') {
+      togglePause();
+    } else {
+      pendingTap.current = setTimeout(() => {
+        pendingTap.current = null;
+        live.current.togglePause();
+      }, DOUBLE_TAP_MS);
     }
-    showOverlay();
   };
-  const live = useRef({ playback, showOverlay, onTap, stepWidth: scale(SWIPE_STEP_DESIGN_PX), win });
-  live.current = { playback, showOverlay, onTap, stepWidth: scale(SWIPE_STEP_DESIGN_PX), win };
+  const live = useRef({ playback, showOverlay, onTap, togglePause, stepWidth: scale(SWIPE_STEP_DESIGN_PX), win });
+  live.current = { playback, showOverlay, onTap, togglePause, stepWidth: scale(SWIPE_STEP_DESIGN_PX), win };
   const dragRef = useRef<
     | { kind: 'seek'; baseMs: number; deltaMs: number }
     | { kind: 'brightness' | 'volume'; startLevel: number }

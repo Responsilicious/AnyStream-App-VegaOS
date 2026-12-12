@@ -47,9 +47,11 @@ Sizes are plain dp, not the TV's 1080p design pixels; touch targets are at least
 
 ## Player on touch
 
-The player stays full screen in landscape. Tap shows or hides the controls: back and title at the top, an
-audio and subtitles button (CC) when the title has a choice, back 10 s, play/pause and forward 10 s in the
-middle, and a progress bar you can drag along the bottom. Double tap the left or right third to skip 10 s. Audio
+The player stays full screen in landscape. A tap on the picture plays or pauses and shows the controls (they
+hide again after 5 s): back and title at the top, an audio and subtitles button (CC) when the title has a choice,
+back 10 s, play/pause and forward 10 s in the middle, and a progress bar you can drag along the bottom. Double tap
+the left or right third to skip 10 s; so that the first tap of a double tap does not pause, a tap on a side third
+waits 0.3 s before it plays or pauses, while a tap in the middle third acts at once (12 Dec 2026). Audio
 and subtitles open as a bottom sheet (`touch/TrackSheet.tsx`); a choice reloads the stream at the same position,
 as on TV. The swipe gestures (seek, brightness, volume) are unchanged.
 

@@ -35,7 +35,7 @@ Added 9 Dec 2026. Logic lives in `packages/core/src/player/skip.ts` (pure, unit-
   - The direction is decided once per drag, when the finger has moved 12 points: mostly sideways is a seek, mostly vertical is brightness or volume. It then holds until the finger lifts, so a seek never turns into a volume change half-way.
   - Vertical drags that start in the top or bottom 6% of the screen are left to the system (notification shade, home gesture).
   - Volume is the player's own volume (`element.volume`; `<Video volume>` on Fire OS), not the device's media volume, so the system volume slider does not move. Brightness is a dark veil over the picture (down to 85% dark), so it needs no permission or native code and works on any platform, but it can only dim, never go brighter than the screen already is. Both last for the app session, so the next episode keeps them. A native window-brightness module would be the follow-up if dimming alone is not enough.
-- A tap shows the controls.
+- A tap plays or pauses and shows the controls (12 Dec 2026; on the TV remote nothing changes). A quick double tap on the left or right third skips 10 s instead (docs/touch-ui.md).
 - The Skip and Up Next buttons are tappable.
 
 ## Not verified yet
