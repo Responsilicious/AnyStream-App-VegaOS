@@ -71,7 +71,7 @@ export const PLEX_PROBE_TIMEOUT_MS = 4000;
  * with no credits marker, how long before the end the card appears.
  */
 export const UP_NEXT_COUNTDOWN_MS = 10000;
-export const UP_NEXT_FALLBACK_MS = 20000;
+export const UP_NEXT_FALLBACK_MS = 45000;
 /** A credits marker that ends this close to the end of the file is the closing credits, so it offers Up Next. */
 export const FINAL_CREDITS_SLACK_MS = 60000;
 
