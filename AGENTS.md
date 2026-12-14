@@ -20,6 +20,7 @@ AnyStream is a Netflix-style TV client for Jellyfin, Emby and Plex, written in R
 - **Jellyfin quirks:** `SubtitleStreamIndex` (including -1 for none) only counts when the request names `MediaSourceId`, or the file's default subtitle is burned in; and every HLS codec's `CodecProfile` width is folded into one `MaxWidth`, so the 1080p H.264 cap is only sent when the server is going to encode the picture (`capH264`).
 - **Never give a playing element a new source:** switching to a subtitled stream (29 Oct 2026) hung the native player in `closeInternal` while it shut the old stream down, so the new stream never started. Track changes go through `PlayerEngine.reload`, which frees the element (as leaving the player does) and plays on a new one. Burn-in itself needs `MediaSourceId` in the PlaybackInfo request.
 - **H.264 stops at 1080p 8-bit:** a 4K HEVC 10-bit MKV (Aladdin) was transcoded to 4K H.264 and failed in the stick's H.264 decoder. The device profile caps H.264 at 1920 × 1080 and 8-bit, and PlaybackInfo always sends `SubtitleStreamIndex=-1` when no subtitle is chosen so a default PGS track is not burned in. Aladdin and subtitle switching confirmed working on the stick, 29 Oct 2026.
+- **Surround on stereo speakers:** a 5.1 track played on stereo speakers put the dialogue (centre channel) in one speaker (9 Nov 2026). The player menu has a Speakers setting (`AudioOutput`, saved by `storage/audioPrefs.ts`, default Stereo). Stereo caps audio at 2 channels in both server profiles (Jellyfin `MaxAudioChannels` plus a `VideoAudio` `AudioChannels` condition, Plex an `audio.channels` limitation), so the server does the downmix; Surround allows 6.
 - **Debugging:** `vega device start-log-stream` while reproducing; the device log shows refused services ("Missing the permissions needed to connect") and native player errors.
 
 ### Plan
@@ -82,7 +83,7 @@ npm run typecheck                # tsc --noEmit, strict, core then vega shell
 npm test                         # jest + ts-jest, 400 unit tests in packages/core/__tests__/
 ```
 
-Layout: `packages/core` is the shared app (`@anystream/core`), `apps/vega` the Vega shell, `apps/fireos` the Fire OS shell. Core code must not import `@amazon-devices/*` or any other native module; anything device-specific goes behind the `Platform` interface in `packages/core/src/platform/index.ts` and is implemented once per shell (`apps/vega/src/platform/`).
+Layout: `packages/core` is the shared app (`@anystream/core`), `apps/vega` the Vega shell, `apps/fireos` the Fire OS shell, `apps/web` the browser shell (react-native-web; see `apps/web/README.md`). Core code must not import `@amazon-devices/*` or any other native module; anything device-specific goes behind the `Platform` interface in `packages/core/src/platform/index.ts` and is implemented once per shell (`apps/vega/src/platform/`).
 
 ### Fire OS
 
@@ -98,6 +99,7 @@ Run `npm run typecheck && npm test` before calling any change done.
 App.tsx  ── probes device codecs, loads session, picks a screen
   ├─ screens/AuthFlow          Welcome → Connect (network search) → Sign in or Quick Connect (docs/sign-in.md)
   ├─ screens/BrowseScreen      Movies / Series: library tabs, Filters & Sort drawer, chips, paged grid (docs/library-filters.md)
+  ├─ screens/CollectionsScreen Jellyfin collections: search, sort, poster grid; CollectionScreen for one collection (docs/collections.md)
   ├─ screens/LibraryScreen     plain poster grid (genre pages)
   └─ screens/PlayerScreen      video surface, captions, remote keys
          └─ player/usePlayback (React binding)
@@ -109,6 +111,7 @@ providers/jellyfin/ http client, probe, auth, items, playback decision, DevicePr
 providers/emby/     Emby-only calls (public users); browsing and playback reuse providers/jellyfin (docs/emby.md)
 storage/            SessionStore over KeyValueStore (MMKV on device, MemoryStore fallback)
 library/            filter/sort state, saved views per server/viewer/library/page, query transaction (BrowseController)
+                    collections.ts: collection sorts, saved sorts, member routing (read-only; never plays or writes)
 search/             cross-server search: external ids, matching, SearchController, sources/labels (docs/cross-server-search.md)
 util/               url candidates/query building, Jellyfin ticks, device id
 config.ts, theme.ts constants and the 10-foot UI palette/sizes

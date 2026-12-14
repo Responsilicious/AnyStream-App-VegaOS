@@ -19,7 +19,7 @@ Added 9 Dec 2026. Logic lives in `packages/core/src/player/skip.ts` (pure, unit-
 - **Closing credits** (a credits marker that ends within `FINAL_CREDITS_SLACK_MS` of the end) of an episode with a next episode show one **Up Next** card: the next episode, **Play now** with a `UP_NEXT_COUNTDOWN_MS` (10 s) countdown, and **Watch credits**. The countdown holds while paused. At zero, or at the end of the file, the next episode plays in place of this one (Back still returns to where playback started).
 - Without a next episode (a film, a series finale), closing credits show **Skip Credits**, which jumps to the end; the player then closes.
 - Credits in the middle of a file are a plain Skip Credits.
-- An episode with no credits marker shows Up Next `UP_NEXT_FALLBACK_MS` (20 s) before the end.
+- An episode with no credits marker shows Up Next `UP_NEXT_FALLBACK_MS` (45 s; 20 s until 10 Dec 2026, which Will found too far into the credits) before the end.
 - The next episode is the one after this in the series' episode list; specials (season 0) are skipped unless a special is playing.
 
 ## Remote
