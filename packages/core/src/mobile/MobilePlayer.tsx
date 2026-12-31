@@ -41,6 +41,9 @@ interface Props {
 const CONTROLS_HIDE_MS = 4000;
 /** How long the double-tap ripple stays after the last tap. */
 const RIPPLE_MS = 700;
+/** The screen brightness picked with a swipe this session (Android app), or null for the system's own. */
+let chosenScreenBrightness: number | null = null;
+
 /** How long the brightness or volume level stays after the finger lifts. */
 const LEVEL_LINGER_MS = 800;
 /** How long the unlock button stays when the locked screen is tapped. */
@@ -464,7 +467,25 @@ function PlayerBody({ provider, item, choice, onExit, onPlayNext, onRetry }: Pro
   // Pinch out: fill the screen; pinch in: fit.
 
   const [swipe, setSwipe] = useState<{ baseMs: number; deltaMs: number } | null>(null);
-  const [brightness, setBrightness] = useState(sessionBrightness.get());
+  // Brightness drives the real screen backlight where the shell can (Android app), else a veil over the
+  // picture. The level chosen is kept for the next video this session; leaving the player hands the screen
+  // back to the system's own brightness.
+  const screenControl = platform().display?.setBrightness ? platform().display : undefined;
+  const [brightness, setBrightness] = useState(screenControl ? (chosenScreenBrightness ?? 1) : sessionBrightness.get());
+  const brightnessNow = useRef(brightness);
+  brightnessNow.current = brightness;
+  useEffect(() => {
+    if (!screenControl) {
+      return;
+    }
+    if (chosenScreenBrightness !== null) {
+      screenControl.setBrightness?.(chosenScreenBrightness);
+    } else {
+      void screenControl.getBrightness?.().then(level => setBrightness(level));
+    }
+    return () => screenControl.setBrightness?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [volume, setVolumeShown] = useState(sessionVolume.get());
   const [levelShown, setLevelShown] = useState<'brightness' | 'volume' | null>(null);
   const levelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -606,7 +627,7 @@ function PlayerBody({ provider, item, choice, onExit, onPlayNext, onRetry }: Pro
               dragRef.current = { kind: 'none' };
               return;
             } else {
-              drag = { kind, startLevel: kind === 'brightness' ? sessionBrightness.get() : sessionVolume.get() };
+              drag = { kind, startLevel: kind === 'brightness' ? brightnessNow.current : sessionVolume.get() };
               if (levelTimer.current) {
                 clearTimeout(levelTimer.current);
               }
@@ -627,7 +648,13 @@ function PlayerBody({ provider, item, choice, onExit, onPlayNext, onRetry }: Pro
             }
           } else if (drag.kind === 'brightness') {
             const level = dragLevel(drag.startLevel, g.dy, l.height);
-            sessionBrightness.set(level);
+            const screen = platform().display;
+            if (screen?.setBrightness) {
+              chosenScreenBrightness = level;
+              screen.setBrightness(level);
+            } else {
+              sessionBrightness.set(level);
+            }
             setBrightness(level);
           } else if (drag.kind === 'volume') {
             const level = dragLevel(drag.startLevel, g.dy, l.height);
@@ -727,9 +754,14 @@ function PlayerBody({ provider, item, choice, onExit, onPlayNext, onRetry }: Pro
     />
   );
 
-  // Picture in picture: the picture and nothing else.
+  // Picture in picture: the picture and nothing else. Same two Views around the video as full screen below,
+  // so React keeps the one video view (a different tree would remount it and the stream restarts at 0).
   if (pip) {
-    return <View style={styles.screen}>{video}</View>;
+    return (
+      <View style={styles.screen}>
+        <View style={StyleSheet.absoluteFill}>{video}</View>
+      </View>
+    );
   }
 
   if (playback.error) {
@@ -894,8 +926,8 @@ function PlayerBody({ provider, item, choice, onExit, onPlayNext, onRetry }: Pro
       <View style={tabletop ? { height: videoHeight, overflow: 'hidden' } : StyleSheet.absoluteFill}>
         {video}
 
-        {/* Brightness: a dark veil over the picture; no system setting is touched. */}
-        {brightness < 1 ? (
+        {/* Brightness without screen control (not the Android app): a dark veil over the picture. */}
+        {!screenControl && brightness < 1 ? (
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: veilOpacity(brightness) }]} />
         ) : null}
 

@@ -68,6 +68,40 @@ class WindowModule(context: ReactApplicationContext) : ReactContextBaseJavaModul
     }
   }
 
+  /**
+   * Screen brightness for the player's left-side swipe: sets the real backlight while the app is in front
+   * (the window's own brightness, which Android applies to the whole screen). -1 hands it back to the system.
+   */
+  @ReactMethod
+  fun setBrightness(level: Double) {
+    val activity = reactApplicationContext.currentActivity ?: return
+    activity.runOnUiThread {
+      val params = activity.window.attributes
+      params.screenBrightness =
+        if (level < 0) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        else level.toFloat().coerceIn(0.01f, 1f)
+      activity.window.attributes = params
+    }
+  }
+
+  /** The brightness now on screen, 0 to 1: the window's own if set, else the system setting. */
+  @ReactMethod
+  fun getBrightness(promise: Promise) {
+    val activity = reactApplicationContext.currentActivity
+    val own = activity?.window?.attributes?.screenBrightness ?: -1f
+    if (own >= 0f) {
+      promise.resolve(own.toDouble())
+      return
+    }
+    val system = try {
+      android.provider.Settings.System.getInt(reactApplicationContext.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS)
+    } catch (e: Exception) {
+      128
+    }
+    // Most phones report 0..255; some report a larger range, so clamp.
+    promise.resolve((system / 255.0).coerceIn(0.0, 1.0))
+  }
+
   /** The smallest width of the device's screen in dp: under 600 is a phone (the player locks landscape there). */
   @ReactMethod
   fun getSmallestScreenWidth(promise: Promise) {

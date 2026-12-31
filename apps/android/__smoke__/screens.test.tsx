@@ -16,6 +16,16 @@ const EP = { id: 'e1', title: 'Pilot', kind: 'episode', index: 1, seasonIndex: 1
 const LIB = { id: 'lib-m', name: 'Movies', kind: 'movies' } as any;
 
 const errors: string[] = [];
+let videoMounts = 0;
+const pipStore = (() => {
+  let on = false;
+  const ls = new Set<() => void>();
+  return {
+    get: () => on,
+    set: (v: boolean) => { on = v; ls.forEach(l => l()); },
+    subscribe: (l: () => void) => { ls.add(l); return () => ls.delete(l); },
+  };
+})();
 const provider: any = new Proxy(
   {
     kind: 'jellyfin',
@@ -30,6 +40,7 @@ const provider: any = new Proxy(
     getRecentlyAdded: async () => [MOVIE, SERIES],
     getGenres: async () => [{ name: 'Drama' }],
     getVersions: async () => [],
+    getPlayback: async () => ({ method: 'DirectPlay', url: 'https://s/v.mp4', container: 'mp4', tracks: { audio: [], subtitles: [] } }),
     getSegments: async () => [],
     getSimilar: async () => [MOVIE],
     getByGenre: async () => [MOVIE],
@@ -59,7 +70,13 @@ setPlatform({
   createKeyValueStore: () => new MemoryStore(),
   readLocalNetwork: async () => null,
   useTVEventHandler: () => {},
-  VideoSurface: () => <View />,
+  VideoSurface: () => {
+    React.useEffect(() => {
+      videoMounts++;
+    }, []);
+    return <View />;
+  },
+  usePictureInPicture: () => React.useSyncExternalStore(pipStore.subscribe, pipStore.get),
   display: { setOrientation() {}, setImmersive() {}, setKeepAwake() {}, isPhone: () => true } as any,
 } as any);
 
@@ -152,3 +169,22 @@ for (const [sizeName, w, h] of sizes) {
     });
   });
 }
+
+test('picture in picture keeps the same video view (no restart)', async () => {
+  let tree: any;
+  await act(async () => {
+    tree = renderer.create(
+      <MobileTheme>
+        <MobilePlayer provider={provider} item={EP} onExit={() => {}} onPlayNext={() => {}} {...({} as any)} />
+      </MobileTheme>,
+    );
+  });
+  const before = videoMounts;
+  await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+  const settled = videoMounts;
+  await act(async () => pipStore.set(true));
+  const inPip = videoMounts;
+  await act(async () => pipStore.set(false));
+  expect([before, settled, inPip, videoMounts]).toEqual([before, before, before, before]);
+  await act(async () => tree.unmount());
+});

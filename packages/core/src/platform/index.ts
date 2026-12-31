@@ -45,6 +45,13 @@ export interface DisplayControl {
   setImmersive(on: boolean): void;
   /** Keeps the screen awake while a video plays (Android app). */
   setKeepAwake?(on: boolean): void;
+  /**
+   * Sets the real screen brightness while the app is in front, 0 to 1; null hands it back to the system
+   * (Android app). Without it the player dims with a veil over the picture.
+   */
+  setBrightness?(level: number | null): void;
+  /** The brightness now on screen, 0 to 1. */
+  getBrightness?(): Promise<number>;
   /** True on a phone-sized screen (shortest side under 600 dp), where the player locks landscape. */
   isPhone?(): boolean;
 }

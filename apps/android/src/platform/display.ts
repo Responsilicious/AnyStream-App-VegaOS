@@ -8,6 +8,8 @@ interface WindowModule {
   setOrientation(mode: string): void;
   setImmersive(on: boolean): void;
   setKeepAwake(on: boolean): void;
+  setBrightness(level: number): void;
+  getBrightness(): Promise<number>;
   getSmallestScreenWidth(): Promise<number>;
   getPosture(): Promise<Posture>;
   getDecoders(): Promise<{ types: string[]; hdr10: boolean; dolbyVision: boolean; screenLongPx: number }>;
@@ -36,6 +38,16 @@ export const display: DisplayControl = {
   },
   setKeepAwake(on) {
     native?.setKeepAwake(on);
+  },
+  setBrightness(level) {
+    native?.setBrightness(level ?? -1);
+  },
+  async getBrightness() {
+    try {
+      return (await native?.getBrightness()) ?? 1;
+    } catch {
+      return 1;
+    }
   },
   isPhone() {
     // Under 600 dp on its shortest side: a phone, or a foldable's cover screen. Tablets and open foldables
