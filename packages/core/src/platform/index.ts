@@ -52,6 +52,10 @@ export interface DisplayControl {
   setBrightness?(level: number | null): void;
   /** The brightness now on screen, 0 to 1. */
   getBrightness?(): Promise<number>;
+  /** Sets the phone's media volume, 0 to 1 (Android app). Without it the swipe changes the player's own volume. */
+  setMediaVolume?(level: number): void;
+  /** The phone's media volume now, 0 to 1. */
+  getMediaVolume?(): Promise<number>;
   /** True on a phone-sized screen (shortest side under 600 dp), where the player locks landscape. */
   isPhone?(): boolean;
 }

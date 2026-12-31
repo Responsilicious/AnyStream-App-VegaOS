@@ -3,6 +3,7 @@ package com.anystream.anystream
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.media.AudioManager
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -100,6 +101,30 @@ class WindowModule(context: ReactApplicationContext) : ReactContextBaseJavaModul
     }
     // Most phones report 0..255; some report a larger range, so clamp.
     promise.resolve((system / 255.0).coerceIn(0.0, 1.0))
+  }
+
+  /** Phone media volume for the player's right-side swipe, 0 to 1 (the same volume as the volume keys). */
+  @ReactMethod
+  fun setMediaVolume(level: Double) {
+    val audio = reactApplicationContext.getSystemService(AudioManager::class.java) ?: return
+    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    val index = Math.round(level.coerceIn(0.0, 1.0) * max).toInt()
+    try {
+      audio.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
+    } catch (e: SecurityException) {
+      // Do Not Disturb can refuse volume changes; the swipe then does nothing.
+    }
+  }
+
+  @ReactMethod
+  fun getMediaVolume(promise: Promise) {
+    val audio = reactApplicationContext.getSystemService(AudioManager::class.java)
+    if (audio == null) {
+      promise.resolve(1.0)
+      return
+    }
+    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    promise.resolve(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / max)
   }
 
   /** The smallest width of the device's screen in dp: under 600 is a phone (the player locks landscape there). */

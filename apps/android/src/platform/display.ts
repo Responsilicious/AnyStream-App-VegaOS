@@ -10,6 +10,8 @@ interface WindowModule {
   setKeepAwake(on: boolean): void;
   setBrightness(level: number): void;
   getBrightness(): Promise<number>;
+  setMediaVolume(level: number): void;
+  getMediaVolume(): Promise<number>;
   getSmallestScreenWidth(): Promise<number>;
   getPosture(): Promise<Posture>;
   getDecoders(): Promise<{ types: string[]; hdr10: boolean; dolbyVision: boolean; screenLongPx: number }>;
@@ -45,6 +47,16 @@ export const display: DisplayControl = {
   async getBrightness() {
     try {
       return (await native?.getBrightness()) ?? 1;
+    } catch {
+      return 1;
+    }
+  },
+  setMediaVolume(level) {
+    native?.setMediaVolume(level);
+  },
+  async getMediaVolume() {
+    try {
+      return (await native?.getMediaVolume()) ?? 1;
     } catch {
       return 1;
     }

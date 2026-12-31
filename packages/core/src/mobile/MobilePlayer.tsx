@@ -486,7 +486,26 @@ function PlayerBody({ provider, item, choice, onExit, onPlayNext, onRetry }: Pro
     return () => screenControl.setBrightness?.(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [volume, setVolumeShown] = useState(sessionVolume.get());
+  // Volume: the phone's own media volume where the shell can set it (the same as the volume keys), else the
+  // player's. Read again at the start of each swipe, since the keys may have changed it.
+  const volumeControl = platform().display?.setMediaVolume ? platform().display : undefined;
+  const [volume, setVolumeShown] = useState(volumeControl ? 1 : sessionVolume.get());
+  const volumeNow = useRef(volume);
+  volumeNow.current = volume;
+  const readMediaVolume = useCallback(() => {
+    void volumeControl?.getMediaVolume?.().then(level => {
+      volumeNow.current = level;
+      setVolumeShown(level);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (volumeControl) {
+      playback.setVolume(1);
+      readMediaVolume();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [levelShown, setLevelShown] = useState<'brightness' | 'volume' | null>(null);
   const levelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTap = useRef<{ at: number; side: TapSide } | null>(null);
@@ -582,6 +601,7 @@ function PlayerBody({ provider, item, choice, onExit, onPlayNext, onRetry }: Pro
         onMoveShouldSetPanResponder: () => true,
         onPanResponderGrant: () => {
           dragRef.current = null;
+          readMediaVolume();
         },
         onPanResponderMove: (e, g) => {
           const l = live.current;
@@ -627,7 +647,10 @@ function PlayerBody({ provider, item, choice, onExit, onPlayNext, onRetry }: Pro
               dragRef.current = { kind: 'none' };
               return;
             } else {
-              drag = { kind, startLevel: kind === 'brightness' ? brightnessNow.current : sessionVolume.get() };
+              drag = {
+                kind,
+                startLevel: kind === 'brightness' ? brightnessNow.current : volumeControl ? volumeNow.current : sessionVolume.get(),
+              };
               if (levelTimer.current) {
                 clearTimeout(levelTimer.current);
               }
@@ -658,7 +681,13 @@ function PlayerBody({ provider, item, choice, onExit, onPlayNext, onRetry }: Pro
             setBrightness(level);
           } else if (drag.kind === 'volume') {
             const level = dragLevel(drag.startLevel, g.dy, l.height);
-            l.playback.setVolume(level);
+            const media = platform().display;
+            if (media?.setMediaVolume) {
+              media.setMediaVolume(level);
+              volumeNow.current = level;
+            } else {
+              l.playback.setVolume(level);
+            }
             setVolumeShown(level);
           }
         },
