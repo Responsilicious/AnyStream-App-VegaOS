@@ -46,7 +46,9 @@ import { ProfilePickerScreen } from './screens/ProfilePickerScreen';
 import { QuickSwitcher } from './screens/QuickSwitcher';
 import { ServerManagerScreen } from './screens/ServerManagerScreen';
 import { SeriesPage } from './screens/SeriesPage';
-import { isTouch, platform } from './platform';
+import { isMobileUi, isTouch, platform } from './platform';
+import { MobileApp, MobileTheme } from './mobile/MobileApp';
+import { MobilePlayer } from './mobile/MobilePlayer';
 import { TouchApp } from './touch/TouchApp';
 import { TouchProfiles, TouchServerManager, TouchServerUnavailable, TouchSwitcher } from './touch/entry/TouchServerScreens';
 import { HiddenContinueStore } from './storage/hiddenStore';
@@ -510,10 +512,19 @@ export const App = () => {
   }
   useEffect(() => {
     const display = touch ? platform().display : undefined;
-    if (display) {
-      display.setOrientation(touchMode === 'touch' ? 'any' : 'landscape');
-      display.setImmersive(touchMode !== 'touch');
+    if (!display) {
+      return;
     }
+    if (isMobileUi()) {
+      // Android app: every screen turns freely. The player goes full screen, and on a phone it locks
+      // landscape; tablets and open foldables may play upright too (Will, 31 Dec 2026).
+      const phone = display.isPhone?.() ?? true;
+      display.setOrientation(touchMode === 'player' && phone ? 'landscape' : 'any');
+      display.setImmersive(touchMode === 'player');
+      return;
+    }
+    display.setOrientation(touchMode === 'touch' ? 'any' : 'landscape');
+    display.setImmersive(touchMode !== 'touch');
   }, [touch, touchMode]);
 
   if (!caps || startup === 'checking') {
@@ -680,6 +691,54 @@ export const App = () => {
         onOpen={() => undefined}
         onSwitch={openElsewhere}
         onClose={() => setAlsoOnMenu(undefined)}
+      />
+    );
+  }
+
+  if (isMobileUi()) {
+    if (route.name === 'player') {
+      return (
+        <MobileTheme>
+          <MobilePlayer
+            key={route.item.id}
+            provider={provider}
+            item={route.item}
+            choice={route.choice}
+            onExit={back}
+            onPlayNext={playNextEpisode}
+          />
+        </MobileTheme>
+      );
+    }
+    return (
+      <MobileApp
+        provider={provider}
+        stack={stack}
+        hidden={hidden}
+        libraryPrefs={libraryPrefs}
+        serverName={serverName}
+        serverKind={session.server.kind}
+        appVersion={platform().appVersion ?? APP_VERSION}
+        onSection={select}
+        onGoSection={goSection}
+        onOpen={open}
+        onPlay={play}
+        onBack={back}
+        onGenre={genre}
+        onViewAllContinue={viewAllContinue}
+        onServer={openSwitcher}
+        onManageServers={() => setPanel({ name: 'manager' })}
+        onAddServer={() => setPanel({ name: 'add' })}
+        onSwitchProfile={session.server.kind === 'plex' ? () => setPanel({ name: 'profiles' }) : undefined}
+        onSignOut={handleSignOut}
+        alsoOn={alsoOnButton}
+        search={{
+          controller: searchController,
+          activeKey: activeId,
+          defaultScope: defaultScope(searchController.sources(), activeId),
+          onOpen: openFromSearch,
+          onSwitchOpen: openElsewhere,
+        }}
       />
     );
   }

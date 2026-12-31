@@ -29,10 +29,15 @@ export interface PlaybackView {
   selection: TrackSelection | undefined;
   /** Switches track; rejects with a readable message when the server cannot make that stream. */
   changeTracks(change: Partial<TrackSelection>): Promise<void>;
+  /** The URL of the stream now playing, for Cast; undefined before it starts. */
+  streamUrl(): string | undefined;
 }
 
-/** React binding for one viewing. Mount it, give the surface props to the video view, unmount to stop. */
-export function usePlayback(provider: PlaybackProvider, item: MediaItem, choice?: StartChoice): PlaybackView {
+/**
+ * React binding for one viewing. Mount it, give the surface props to the video view, unmount to stop.
+ * `maxBitrate` (bits per second) caps the stream; it is read once, at the start of the viewing.
+ */
+export function usePlayback(provider: PlaybackProvider, item: MediaItem, choice?: StartChoice, maxBitrate?: number): PlaybackView {
   const [state, setState] = useState<EngineState>('loading');
   const [positionMs, setPositionMs] = useState(item.resumeMs);
   const [durationMs, setDurationMs] = useState(item.runtimeMs ?? 0);
@@ -47,13 +52,14 @@ export function usePlayback(provider: PlaybackProvider, item: MediaItem, choice?
   const captionsRef = useRef<string | null>(null);
   // Read once at the start: the choice belongs to this viewing, and changing it later goes through changeTracks.
   const choiceRef = useRef(choice);
+  const bitrateRef = useRef(maxBitrate);
 
   useEffect(() => {
     let cancelled = false;
     const engine = platform().createPlayerEngine();
     // The volume a viewer set carries on to the next episode.
     engine.setVolume(sessionVolume.get());
-    const controller = new PlaybackController({ provider, engine });
+    const controller = new PlaybackController({ provider, engine, maxBitrate: bitrateRef.current });
     engineRef.current = engine;
     controllerRef.current = controller;
 
@@ -141,7 +147,10 @@ export function usePlayback(provider: PlaybackProvider, item: MediaItem, choice?
     await controllerRef.current?.changeTracks(change);
   }, []);
 
+  const streamUrl = useCallback(() => controllerRef.current?.currentDecision()?.url, []);
+
   return {
+    streamUrl,
     state,
     positionMs,
     durationMs,

@@ -1,0 +1,48 @@
+{
+  "name": "@anystream/android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AnyStream for Android phones, foldables and tablets: a stock React Native shell around @anystream/core with the mobile interface (packages/core/src/mobile) and a Media3 player. Not an npm workspace: it keeps its own node_modules so React Native resolves once.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "android": "react-native run-android",
+    "start": "react-native start",
+    "typecheck": "tsc --noEmit",
+    "build:debug": "cd android && ./gradlew assembleDebug",
+    "build:release": "cd android && ./gradlew assembleRelease",
+    "build:bundle": "cd android && ./gradlew bundleRelease",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@react-native-community/netinfo": "^12.0.1",
+    "@react-native/virtualized-lists": "^0.83.10",
+    "react": "19.2.0",
+    "react-native": "0.83.10",
+    "react-native-get-random-values": "^2.1.0",
+    "react-native-google-cast": "^4.9.1",
+    "react-native-mmkv": "^4.3.2",
+    "react-native-nitro-modules": "^0.37.1",
+    "react-native-safe-area-context": "^5.11.1",
+    "react-native-video": "^6.20.0",
+    "tweetnacl": "^1.0.3"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@babel/preset-env": "^7.25.3",
+    "@babel/runtime": "^7.25.0",
+    "@react-native-community/cli": "20.0.0",
+    "@react-native-community/cli-platform-android": "20.0.0",
+    "@react-native/babel-preset": "0.83.10",
+    "@react-native/metro-config": "0.83.10",
+    "@react-native/typescript-config": "0.83.10",
+    "@types/jest": "^29.5.14",
+    "@types/react": "^19.2.0",
+    "babel-jest": "^29.7.0",
+    "jest": "^29.7.0",
+    "react-test-renderer": "^19.2.0",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

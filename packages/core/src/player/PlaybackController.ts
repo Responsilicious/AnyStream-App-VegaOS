@@ -25,6 +25,8 @@ export interface ControllerDeps {
   progressIntervalMs?: number;
   setInterval?: (fn: () => void, ms: number) => unknown;
   clearInterval?: (handle: unknown) => void;
+  /** Caps the stream's bitrate (bits per second) on every request; left out, the device's own cap applies. */
+  maxBitrate?: number;
 }
 
 /**
@@ -35,6 +37,11 @@ export interface ControllerDeps {
 export class PlaybackController {
   private item: MediaItem | null = null;
   private decision: PlaybackDecision | null = null;
+
+  /** The stream now playing (Cast hands its URL to the receiver). */
+  currentDecision(): PlaybackDecision | null {
+    return this.decision;
+  }
   private retriedWithTranscode = false;
   private startedReported = false;
   private timer: unknown = null;
@@ -75,7 +82,7 @@ export class PlaybackController {
     this.unsubscribe = this.deps.engine.subscribe(engineListener);
 
     try {
-      this.decision = await this.deps.provider.getPlayback(item.id, { startMs: item.resumeMs, ...choice });
+      this.decision = await this.deps.provider.getPlayback(item.id, { startMs: item.resumeMs, ...choice, ...this.bitrateOption() });
       console.log(`playback: ${describeDecision(this.decision)}`);
       console.log(
         `playback tracks: asked ${JSON.stringify(choice ?? {})}; subtitles ` +
@@ -138,6 +145,7 @@ export class PlaybackController {
         startMs: position,
         mediaSourceId: this.decision.mediaSourceId,
         ...this.trackOptions(next),
+        ...this.bitrateOption(),
       });
       if (this.stopped) {
         return;
@@ -178,6 +186,10 @@ export class PlaybackController {
       audioIndex: selection.audioIndex !== undefined && selection.audioIndex !== this.defaultAudio ? selection.audioIndex : undefined,
       subtitleIndex: selection.subtitleIndex >= 0 ? selection.subtitleIndex : undefined,
     };
+  }
+
+  private bitrateOption(): { maxBitrate?: number } {
+    return this.deps.maxBitrate ? { maxBitrate: this.deps.maxBitrate } : {};
   }
 
   private announceTracks(): void {
@@ -223,6 +235,7 @@ export class PlaybackController {
           forceTranscode: true,
           mediaSourceId: this.decision?.mediaSourceId,
           ...this.trackOptions(this.decision?.selection),
+          ...this.bitrateOption(),
         });
         console.log(`playback: direct play failed (${failure.message}); ${describeDecision(this.decision)}`);
         this.announceTracks();

@@ -43,15 +43,54 @@ export interface DisplayControl {
   setOrientation(mode: 'landscape' | 'any'): void;
   /** Hides the status and navigation bars until swiped in. */
   setImmersive(on: boolean): void;
+  /** Keeps the screen awake while a video plays (Android app). */
+  setKeepAwake?(on: boolean): void;
+  /** True on a phone-sized screen (shortest side under 600 dp), where the player locks landscape. */
+  isPhone?(): boolean;
+}
+
+/**
+ * How a foldable is folded (Android app): 'tabletop' is half open with the hinge across (the bottom half rests
+ * on a table), 'book' half open with the hinge upright. Hinge edges are in dp from the window's top (tabletop)
+ * or left (book).
+ */
+export interface Posture {
+  posture: 'flat' | 'tabletop' | 'book';
+  separating: boolean;
+  hingeStart: number;
+  hingeEnd: number;
+}
+
+/** Chromecast control (Android app). */
+export interface CastControl {
+  /** True while connected to a Cast device. */
+  useConnected(): boolean;
+  /** Plays a stream URL on the Cast device from a position. Resolves false when no session is live. */
+  load(media: { url: string; title: string; subtitle?: string; imageUrl?: string; startSeconds: number; contentType?: string }): Promise<boolean>;
 }
 
 export interface Platform {
-  name: 'vega' | 'fireos';
+  name: 'vega' | 'fireos' | 'android';
   /**
    * 'tv' (the default) shows the remote-driven TV interface; 'touch' shows the phone and tablet interface in
    * src/touch/. The Fire OS build serves both, so it decides at start-up from the device's UI mode.
    */
   formFactor?: 'tv' | 'touch';
+  /**
+   * 'mobile' (the Android app) draws the redesigned phone, foldable and tablet interface in src/mobile/ in place
+   * of the older touch screens in src/touch/.
+   */
+  ui?: 'mobile';
+  /** The version Settings shows, where the shell has its own (the Android app). */
+  appVersion?: string;
+  /** The Cast button (Android app, react-native-google-cast), drawn in the player and on title pages. */
+  CastButton?: ComponentType<{ style?: StyleProp<ViewStyle>; tintColor?: string }>;
+  /** Sends the current stream to a Cast device, when a session is live. */
+  cast?: CastControl;
+  /** Fold posture, as a React hook (Android app). */
+  usePosture?(): Posture;
+  /** True while the app is in picture in picture, as a React hook (Android app). */
+  usePictureInPicture?(): boolean;
   /** Orientation and system-bar control. Only touch devices need it. */
   display?: DisplayControl;
   /** Safe-area insets for the touch interface, as a React hook. Without it the edges are taken as clear. */
@@ -95,6 +134,29 @@ export function hasPlatform(): boolean {
 /** True on phones and tablets (the touch interface). False in unit tests and on TVs. */
 export function isTouch(): boolean {
   return current?.formFactor === 'touch';
+}
+
+/** True when the redesigned mobile interface (src/mobile/) is in use. */
+export function isMobileUi(): boolean {
+  return current?.ui === 'mobile';
+}
+
+const FLAT: Posture = { posture: 'flat', separating: false, hingeStart: 0, hingeEnd: 0 };
+function useFlat(): Posture {
+  return FLAT;
+}
+function useNoPip(): boolean {
+  return false;
+}
+
+/** The fold posture, flat where the platform has none. A React hook. */
+export function usePosture(): Posture {
+  return (current?.usePosture ?? useFlat)();
+}
+
+/** Picture in picture state, false where the platform has none. A React hook. */
+export function usePictureInPicture(): boolean {
+  return (current?.usePictureInPicture ?? useNoPip)();
 }
 
 const NO_INSETS: SafeInsets = { top: 0, right: 0, bottom: 0, left: 0 };

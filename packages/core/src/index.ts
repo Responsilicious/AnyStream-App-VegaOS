@@ -3,7 +3,8 @@
  * registers its Platform and renders App.
  */
 export { App } from './App';
-export { setPlatform, hasPlatform, type DisplayControl, type Platform, type SafeInsets, type TVKeyEvent, type VideoSurfaceProps } from './platform';
+export { setPlatform, hasPlatform, type CastControl, type DisplayControl, type Platform, type Posture, type SafeInsets, type TVKeyEvent, type VideoSurfaceProps } from './platform';
+export { playerOptions, type PlayerOptions, type ResizeMode } from './mobile/playerOptions';
 export { PlayerEngine, type MediaElementLike, type AdaptiveLoader, type EngineDeps, type StreamContent } from './player/PlayerEngine';
 export { DEFAULT_CAPABILITIES, probeCapabilities, type DecodingInfoFn } from './player/capabilities';
 export { installTypeSupportGuard } from './player/mseGuard';
